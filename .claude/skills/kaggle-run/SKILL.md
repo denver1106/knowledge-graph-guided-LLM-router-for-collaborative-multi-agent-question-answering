@@ -9,7 +9,7 @@ Kaggle account/CLI: `kaggle` is installed and authenticated (`~/.kaggle`). Never
 Slugs: dataset `ixora78/agentrouter` (private), kernel `ixora78/agentrouter-pilot`. Check `kaggle datasets list --mine` first.
 
 ## 1. Update the dataset (the repo code)
-Stage a clean copy (no `.venv`, `.git`, `cache`, `runs`, `__pycache__`), add `dataset-metadata.json`
+Stage a clean copy (no `.venv`, `.git`, `cache`, `runs`, `__pycache__`, and **never `.env`** or any other secret file; verify with `find <stage_dir> -name '.env*'` and `kaggle datasets files ixora78/agentrouter` after upload), add `dataset-metadata.json`
 (`{"title":"agentrouter","id":"ixora78/agentrouter","licenses":[{"name":"other"}]}`), then:
 ```
 kaggle datasets version -p <stage_dir> -m "<message>" --dir-mode zip     # first time: datasets create -p <dir> --dir-mode zip
