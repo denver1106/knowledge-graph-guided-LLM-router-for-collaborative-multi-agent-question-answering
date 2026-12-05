@@ -8,6 +8,17 @@ from .data import HashEmbedder, STEmbedder, load_hotpotqa
 from . import pipeline as P
 
 
+def load_dotenv(path=".env"):
+    """Minimal .env reader (KEY=VALUE lines); real environment variables win. Values are never printed."""
+    if os.path.exists(path):
+        for line in open(path, encoding="utf-8"):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                if v.strip().strip('"'') and not os.environ.get(k.strip()):
+                    os.environ[k.strip()] = v.strip().strip('"'')
+
+
 def load_samples(cfg, fresh=False):
     path = cfg.path("samples.json")
     if not fresh and os.path.exists(path):
@@ -33,6 +44,7 @@ def main(argv=None):
         ap.add_argument(f"--{k.replace('_', '-')}", type=t, default=None)
     ap.add_argument("--no-extra-kl", action="store_true")
     a = ap.parse_args(argv)
+    load_dotenv()
 
     cfg = P.Config(preset=a.preset, cache_dir=a.cache_dir, out_dir=a.out_dir or f"runs/{a.preset}", max_calls=a.max_calls)
     for k in ("epochs", "lr", "hid_dim", "layers", "tau", "topk", "seed"):

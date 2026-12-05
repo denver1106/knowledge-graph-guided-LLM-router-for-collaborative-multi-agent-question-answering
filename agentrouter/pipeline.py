@@ -5,7 +5,7 @@ import json, os, random, time
 from dataclasses import dataclass, field, asdict
 
 import torch
-from tqdm import tqdm
+from tqdm.auto import tqdm
 
 from .backends import Agent, AnswerCache, Backend, cache_key
 from .data import agent_features, build_graph
@@ -64,8 +64,11 @@ def collect(cfg: Config, backend: Backend, agents: list[Agent], samples: dict[st
           f"{todo} not cached" + (" (dry run)" if dry_run else ""))
     if dry_run:
         return todo
-    for s in tqdm(rows, desc="collect"):
+    bar = tqdm(total=len(rows) * len(agents), desc="collect (agent calls)", unit="call")
+    for s in rows:
         backend.answer_all(agents, s["question"], s["context"])
+        bar.update(len(agents)); bar.set_postfix(new_api_calls=backend.calls)
+    bar.close()
     return todo
 
 
@@ -137,7 +140,7 @@ def train(cfg: Config, agents, graphs=None, log=print):
         for i in random.sample(range(len(tr)), len(tr)):
             loss = routing_loss(model(tr[i]), soft_targets(f1[i], cfg.tau, cfg.eps), cfg.extra_kl)
             opt.zero_grad(); loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step(); tot += float(loss)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step(); tot += loss.item()
         vem, vf1 = evaluate(model, graphs["val"], ans["val"], agents, cfg.topk)
         saved = vf1 > best + 1e-12
         if saved:
