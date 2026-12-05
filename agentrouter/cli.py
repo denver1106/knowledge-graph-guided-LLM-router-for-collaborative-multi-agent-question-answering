@@ -8,9 +8,9 @@ from .data import HashEmbedder, STEmbedder, load_hotpotqa
 from . import pipeline as P
 
 
-def load_samples(cfg):
+def load_samples(cfg, fresh=False):
     path = cfg.path("samples.json")
-    if os.path.exists(path):
+    if not fresh and os.path.exists(path):
         return json.load(open(path, encoding="utf-8"))
     return {part: load_hotpotqa(*spec) for part, spec in P.PRESETS[cfg.preset].items()}
 
@@ -43,7 +43,7 @@ def main(argv=None):
     st = a.stage
 
     if st in ("prepare", "run"):
-        samples = load_samples(cfg)
+        samples = load_samples(cfg, fresh=True)   # always re-slice: samples.json belongs to the last prepare
         embed = STEmbedder() if a.embedder == "st" else HashEmbedder()
         nlp = None
         if a.spacy:
