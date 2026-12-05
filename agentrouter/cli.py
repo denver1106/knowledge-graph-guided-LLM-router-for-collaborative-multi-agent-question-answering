@@ -8,6 +8,9 @@ from .data import HashEmbedder, STEmbedder, load_hotpotqa
 from . import pipeline as P
 
 
+QUOTES = chr(34) + chr(39)  # " and '
+
+
 def load_dotenv(path=".env"):
     """Minimal .env reader (KEY=VALUE lines); real environment variables win. Values are never printed."""
     if os.path.exists(path):
@@ -15,8 +18,9 @@ def load_dotenv(path=".env"):
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
-                if v.strip().strip('"'') and not os.environ.get(k.strip()):
-                    os.environ[k.strip()] = v.strip().strip('"'')
+                v = v.strip().strip(QUOTES)
+                if v and not os.environ.get(k.strip()):
+                    os.environ[k.strip()] = v
 
 
 def load_samples(cfg, fresh=False):
