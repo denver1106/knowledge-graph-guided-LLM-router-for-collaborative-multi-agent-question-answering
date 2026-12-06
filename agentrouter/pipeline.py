@@ -65,8 +65,8 @@ def collect(cfg: Config, backend: Backend, agents: list[Agent], samples: dict[st
     if dry_run:
         return todo
     bar = tqdm(total=len(rows) * len(agents), desc="collect (agent calls)", unit="call")
-    failed = 0
-    for s in rows:
+    failed, t0 = 0, time.time()
+    for n, s in enumerate(rows, 1):
         try:
             backend.answer_all(agents, s["question"], s["context"])
         except CallBudgetExceeded:
@@ -75,6 +75,10 @@ def collect(cfg: Config, backend: Backend, agents: list[Agent], samples: dict[st
             failed += 1
             print(f"[collect] question failed ({type(e).__name__}: {str(e)[:120]}); continuing")
         bar.update(len(agents)); bar.set_postfix(new_api_calls=backend.calls, failed_questions=failed)
+        # plain line per question: tqdm redraws are invisible in Kaggle's live log, printed lines are not
+        el = time.time() - t0
+        print(f"[collect] question {n}/{len(rows)} done | api calls so far {backend.calls} | failed {failed} | "
+              f"{el / 60:.1f} min elapsed, ~{el / n * (len(rows) - n) / 60:.1f} min left", flush=True)
     bar.close()
     usage = getattr(backend, "usage", None)
     if usage and backend.calls:
