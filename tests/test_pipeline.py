@@ -50,3 +50,20 @@ def test_end_to_end(tmp_path):
     m = RouterGNN(64, 32, 2, ck["metadata"], type_vocab=["comparison", "bridge"]); m.load_state_dict(ck["model"])
     _, f1_top1 = P.evaluate(m, g, ans, agents, 1)
     assert f1_top1 > b["average agent"][1] + 0.1       # router beats picking an agent at random
+
+
+def test_backbones_are_distinguishable():
+    import torch
+    from agentrouter.data import HashEmbedder, agent_features, build_graph, retrofit_backbone_signal
+    agents = build_agents(os.path.join(ROOT, "prompts", "roles.json"),
+                          {"g31": "gemma-4-31b-it", "g26": "gemma-4-26b-a4b-it"},
+                          ["raw", "cot", "sc", "mad", "react_reflect", "summary"])
+    x = torch.nn.functional.normalize(agent_features(agents, HashEmbedder(128)), dim=-1)
+    same_role = [float(x[i] @ x[i + 6]) for i in range(6)]
+    assert max(same_role) < 0.8, same_role               # was 0.99+ before the backbone signal
+    # retrofit adds the signal once to old graphs and is idempotent
+    d = build_graph(fake(1, "z")[0], torch.nn.functional.normalize(HashEmbedder(128)([a.prompt for a in agents]), dim=-1), HashEmbedder(128))
+    d.bb_signal = False
+    g = {"train": [d]}
+    retrofit_backbone_signal(g, agents); once = d["agent"].x.clone(); retrofit_backbone_signal(g, agents)
+    assert torch.equal(once, d["agent"].x)

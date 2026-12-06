@@ -8,7 +8,7 @@ import torch
 from tqdm.auto import tqdm
 
 from .backends import Agent, AnswerCache, Backend, CallBudgetExceeded, cache_key
-from .data import agent_features, build_graph
+from .data import agent_features, build_graph, retrofit_backbone_signal
 from .losses import routing_loss, soft_targets
 from .metrics import aggregate_answers, clean_answer, exact_match, f1_score, topk_indices
 from .model import RouterGNN
@@ -137,6 +137,7 @@ def baselines(graphs, answers, agents) -> dict:
 def train(cfg: Config, agents, graphs=None, log=print):
     random.seed(cfg.seed); torch.manual_seed(cfg.seed)
     graphs = graphs or torch.load(cfg.path("graphs.pt"), weights_only=False)
+    retrofit_backbone_signal(graphs, agents)   # no-op for graphs built with the backbone signal
     cache = AnswerCache(cfg.path("answers.jsonl"))
     ans = {p: [cached_answers(cache, agents, d.question_text) for d in g] for p, g in graphs.items()}
     ids = [a.id for a in agents]
@@ -171,6 +172,7 @@ def train(cfg: Config, agents, graphs=None, log=print):
 
 def report(cfg: Config, agents, graphs=None, ckpt=None) -> str:
     graphs = graphs or torch.load(cfg.path("graphs.pt"), weights_only=False)
+    retrofit_backbone_signal(graphs, agents)   # no-op for graphs built with the backbone signal
     cache = AnswerCache(cfg.path("answers.jsonl"))
     ck = torch.load(ckpt or os.path.join(cfg.out_dir, "best.pt"), weights_only=False)
     types = json.load(open(cfg.types_path, encoding="utf-8")) if os.path.exists(cfg.types_path) else []

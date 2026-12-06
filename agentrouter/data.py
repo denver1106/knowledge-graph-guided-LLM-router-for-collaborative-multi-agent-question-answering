@@ -84,10 +84,41 @@ def build_graph(sample: dict, agent_x: torch.Tensor, embed, nlp=None, max_entiti
           EDGES[5]: torch.stack([z_a, ai]), EDGES[6]: torch.stack([ai, z_a])}
     for k, v in ed.items():
         d[k].edge_index = v
+    d.bb_signal = True   # agent features already carry the per-backbone vector
     d.question_type, d.question_text, d.answer_text, d.qid = sample.get("type", ""), q, sample["answer"], sample["id"]
     return d
 
 
+BACKBONE_WEIGHT = 1.0
+
+
+def backbone_signal(agents, dim: int) -> torch.Tensor:
+    """Fixed random unit vector per backbone (seeded by its name), one row per agent.
+
+    The role prompt dominates a text embedding, so the same role on two backbones would be ~identical
+    (cosine > 0.99 measured) and the router could not tell backbones apart. This separates them.
+    """
+    vecs = {}
+    for a in agents:
+        bb = a.id.split("::")[0]
+        if bb not in vecs:
+            g = torch.Generator().manual_seed(int(hashlib.md5(bb.encode()).hexdigest(), 16) % 2**31)
+            vecs[bb] = torch.nn.functional.normalize(torch.randn(dim, generator=g), dim=0)
+    return torch.stack([vecs[a.id.split("::")[0]] for a in agents])
+
+
 def agent_features(agents, embed) -> torch.Tensor:
-    """One vector per agent from 'model + role prompt', so the same role on two backbones differs."""
-    return embed([f"{a.model}. {a.prompt}" for a in agents])
+    """Agent node features: normalised role-prompt embedding + a per-backbone vector."""
+    x = torch.nn.functional.normalize(embed([a.prompt for a in agents]), dim=-1)
+    return x + BACKBONE_WEIGHT * backbone_signal(agents, x.size(-1))
+
+
+def retrofit_backbone_signal(graphs: dict, agents) -> None:
+    """One-off: add the backbone signal to graphs built before it existed (agent.x was embed(model+prompt))."""
+    for part in graphs.values():
+        for d in part:
+            if getattr(d, "bb_signal", False):
+                continue
+            x = torch.nn.functional.normalize(d["agent"].x, dim=-1)
+            d["agent"].x = x + BACKBONE_WEIGHT * backbone_signal(agents, x.size(-1))
+            d.bb_signal = True
