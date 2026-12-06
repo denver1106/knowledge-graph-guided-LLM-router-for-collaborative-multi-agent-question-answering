@@ -7,10 +7,10 @@ from dataclasses import dataclass, field, asdict
 import torch
 from tqdm.auto import tqdm
 
-from .backends import Agent, AnswerCache, Backend, cache_key
+from .backends import Agent, AnswerCache, Backend, CallBudgetExceeded, cache_key
 from .data import agent_features, build_graph
 from .losses import routing_loss, soft_targets
-from .metrics import aggregate_answers, exact_match, f1_score, topk_indices
+from .metrics import aggregate_answers, clean_answer, exact_match, f1_score, topk_indices
 from .model import RouterGNN
 
 PRESETS = {  # (split, start, end) per partition
@@ -65,10 +65,23 @@ def collect(cfg: Config, backend: Backend, agents: list[Agent], samples: dict[st
     if dry_run:
         return todo
     bar = tqdm(total=len(rows) * len(agents), desc="collect (agent calls)", unit="call")
+    failed = 0
     for s in rows:
-        backend.answer_all(agents, s["question"], s["context"])
-        bar.update(len(agents)); bar.set_postfix(new_api_calls=backend.calls)
+        try:
+            backend.answer_all(agents, s["question"], s["context"])
+        except CallBudgetExceeded:
+            raise
+        except Exception as e:   # keep going: answers that succeeded are cached; rerun `collect` to fill the gaps
+            failed += 1
+            print(f"[collect] question failed ({type(e).__name__}: {str(e)[:120]}); continuing")
+        bar.update(len(agents)); bar.set_postfix(new_api_calls=backend.calls, failed_questions=failed)
     bar.close()
+    usage = getattr(backend, "usage", None)
+    if usage and backend.calls:
+        print(f"[collect] tokens: prompt={usage['prompt']} output={usage['output']} thoughts={usage['thoughts']} "
+              f"(~{(usage['prompt'] + usage['output'] + usage['thoughts']) / backend.calls:.0f} per call)")
+    if failed:
+        print(f"[collect] {failed} question(s) incomplete: rerun collect to retry only the missing agent calls")
     return todo
 
 
@@ -78,7 +91,7 @@ def cached_answers(cache: AnswerCache, agents, question) -> dict[str, str]:
         v = cache.get(cache_key(a.model, a.role, question))
         if v is None:
             raise KeyError(f"no cached answer for {a.id} on {question[:50]!r}: run `collect` first")
-        out[a.id] = v
+        out[a.id] = clean_answer(v)   # old caches may hold raw JSON-wrapped replies
     return out
 
 

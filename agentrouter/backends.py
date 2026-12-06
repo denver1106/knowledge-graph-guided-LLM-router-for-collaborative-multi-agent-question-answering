@@ -4,10 +4,12 @@ All backends share a disk cache keyed by (model, role, question), so every answe
 """
 from __future__ import annotations
 
-import hashlib, json, os, threading, time
+import hashlib, json, os, random, threading, time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+
+from .metrics import clean_answer
 
 
 @dataclass(frozen=True)
@@ -93,12 +95,12 @@ class Backend:
     def answer(self, agent: Agent, question: str, context: str = "") -> str:
         key = cache_key(agent.model, agent.role, question)
         if self.cache and (hit := self.cache.get(key)) is not None:
-            return hit
+            return clean_answer(hit)
         with self._lock:
             if self.max_calls is not None and self.calls >= self.max_calls:
                 raise CallBudgetExceeded(f"max_calls={self.max_calls} reached; rerun to resume from cache")
             self.calls += 1
-        ans = self._call(agent, question, context)
+        ans = clean_answer(self._call(agent, question, context))
         if self.cache:
             self.cache.put(key, ans, {"agent": agent.id, "role": agent.role, "model": agent.model})
         return ans
@@ -131,7 +133,7 @@ SYSTEM_SUFFIX = ("\n\nReturn ONLY the final answer as the shortest exact entity 
 class GeminiBackend(Backend):
     """Gemma (or Gemini) through google-genai. Key from GEMINI_API_KEY (never stored)."""
     def __init__(self, limiter: RateLimiter | None = None, thinking_level: str | None = "minimal",
-                 max_output_tokens: int = 128, retries: int = 4, **kw):
+                 max_output_tokens: int = 256, retries: int = 8, **kw):
         super().__init__(**kw)
         from google import genai  # lazy: not needed for offline tests
         from google.genai import types
@@ -162,4 +164,5 @@ class GeminiBackend(Backend):
             except Exception:
                 if attempt == self.retries:
                     raise
-                time.sleep(2 ** attempt)
+                # 503 "high demand" / 429 are transient: back off up to ~60 s with jitter
+                time.sleep(min(60.0, 2.0 * 2 ** attempt) * (0.75 + 0.5 * random.random()))

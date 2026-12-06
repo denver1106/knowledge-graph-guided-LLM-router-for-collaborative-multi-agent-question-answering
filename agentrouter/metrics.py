@@ -10,6 +10,24 @@ def canon(s) -> str:
     return _norm(re.sub(r"[^a-z0-9 ]", "", _norm(s).lower()))
 
 
+def clean_answer(text) -> str:
+    """Role prompts make models reply with a (possibly fenced) JSON object {"answer": ...}; extract the answer.
+    Plain text is returned stripped. Idempotent."""
+    import json
+    s = (text or "").strip()
+    m = re.search(r"\{.*\}", s, re.S)
+    if m:
+        try:
+            obj = json.loads(m.group(0))
+            if isinstance(obj, dict):
+                for k in ("answer", "final_answer", "Answer"):
+                    if isinstance(obj.get(k), (str, int, float)):
+                        return str(obj[k]).strip()
+        except ValueError:
+            pass
+    return re.sub(r"^```\w*|```$", "", s, flags=re.M).strip()
+
+
 def exact_match(pred: str, gold: str) -> int:
     return int(canon(pred) == canon(gold))
 
