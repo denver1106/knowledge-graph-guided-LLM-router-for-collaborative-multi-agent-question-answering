@@ -15,6 +15,7 @@ from .model import RouterGNN
 
 PRESETS = {  # (split, start, end) per partition
     "tiny": dict(train=("train", 0, 5), val=("validation", 0, 5), test=("validation", 100, 105)),
+    "small": dict(train=("train", 0, 40), val=("validation", 0, 10), test=("validation", 100, 120)),
     "dev": dict(train=("train", 0, 100), val=("validation", 0, 30), test=("validation", 100, 150)),
     "full": dict(train=("train", 0, 100), val=("validation", 0, 30), test=("validation", 100, 200)),
 }
@@ -84,6 +85,10 @@ def collect(cfg: Config, backend: Backend, agents: list[Agent], samples: dict[st
     if usage and backend.calls:
         print(f"[collect] tokens: prompt={usage['prompt']} output={usage['output']} thoughts={usage['thoughts']} "
               f"(~{(usage['prompt'] + usage['output'] + usage['thoughts']) / backend.calls:.0f} per call)")
+    st = getattr(backend, "stats", None)
+    if st:
+        print(f"[collect] HTTP requests: {st['requests']} total = {st['ok']} ok + {st['err_503']} x 503 + "
+              f"{st['err_429']} x 429 + {st['err_other']} other errors; shared pauses: {st['pauses']}")
     if failed:
         print(f"[collect] {failed} question(s) incomplete: rerun collect to retry only the missing agent calls")
     return todo
