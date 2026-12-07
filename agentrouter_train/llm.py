@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-OpenAILLM: Together Chat wrapper（保持类名/接口不变，适配 Trainer）
-- 为每个 agent 选择具体 Together 模型
-- ask_json() / answer() 都返回/使用: {"answer": "<短答案>"}（不含 boxed）
-- 提供异步并发封装：ask_json_async / answer_async / answer_batch_async
+OpenAILLM: Together Chat wrapper (keeps class name/interface compatible with Trainer)
+- Selects a specific Together model for each agent
+- Both ask_json() and answer() return/use: {"answer": "<short answer>"} (no boxed format)
+- Provides async concurrency wrappers: ask_json_async / answer_async / answer_batch_async
 """
 
 import os
@@ -33,7 +33,7 @@ class OpenAILLM:
         max_tokens: int = 128,
         log_dir: str = "llm_logs",
         stream: bool = False,
-        max_workers: int = 8,  # 新增：线程池并发度
+        max_workers: int = 8,  # thread pool concurrency
     ):
         self.default_model = model
         self.temperature = 0.9
@@ -50,12 +50,12 @@ class OpenAILLM:
         os.makedirs(log_dir, exist_ok=True)
         self.log_dir = log_dir
 
-        # 由 Trainer 注入：id -> {role, prompt, backbone_id, model}
+        # Injected by Trainer: id -> {role, prompt, backbone_id, model}
         self.agent_cfg: Dict[str, Dict[str, str]] = {}
-        # 解析后：id -> Together 模型名
+        # Resolved mapping: id -> Together model name
         self.agent_models: Dict[str, str] = {}
 
-        # 线程池（供 asyncio 调用阻塞 API）
+        # Thread pool (for running blocking API calls from asyncio)
         self._executor = ThreadPoolExecutor(max_workers=max(1, int(max_workers)))
 
     # ---------- utils ----------
@@ -92,7 +92,7 @@ class OpenAILLM:
 
     @staticmethod
     def _json_schema_plain() -> Dict[str, Any]:
-        # 极简：只定义必须字段，不加 minLength/maxLength/pattern/additionalProperties/strict
+        # Minimal schema: only define required fields without extra constraints (minLength/maxLength/pattern/additionalProperties/strict)
         return {
             "name": "AnswerSchema",
             "schema": {
@@ -116,7 +116,7 @@ class OpenAILLM:
         s = (txt or "").strip()
         if not s:
             return s
-        # 若文本内含 JSON，对 {} 做一次提取
+        # If text contains embedded JSON, extract the {...} block once
         m = re.search(r"\{.*\}", s, re.S)
         if m:
             frag = m.group(0)
@@ -126,7 +126,7 @@ class OpenAILLM:
                     return obj["answer"].strip()
             except Exception:
                 pass
-        # 若整段是 JSON 字符串
+        # If the entire text is a JSON object string
         try:
             maybe = json.loads(s)
             if isinstance(maybe, dict) and isinstance(maybe.get("answer"), str):
@@ -137,20 +137,20 @@ class OpenAILLM:
 
     def _force_plain_json(self, data: Dict[str, Any], max_answer_words: int) -> Dict[str, Any]:
         """
-        不管上游返回什么，最后强制得到: {"answer": "<≤N词的短答案>"}（不含 boxed）
+        Normalize any upstream output into: {"answer": "<short answer <= N words>"} (no boxed format)
         """
         if isinstance(data, dict) and isinstance(data.get("answer", None), str):
             ans = data.get("answer", "")
         else:
-            # 兜底：把整体串化
+            # Fallback: serialize the whole payload
             ans = self._canon_text(json.dumps(data, ensure_ascii=False))
 
         ans = self._canon_text(ans)
-        # 去掉引号/收尾符号
+        # Strip surrounding quotes and whitespace
         ans = ans.strip().strip('"').strip("'").strip()
-        # 限制词数
+        # Limit word count
         ans = self._limit_words(ans, max_answer_words)
-        # 非空保障
+        # Guarantee non-empty answer
         if not ans:
             ans = "No answer"
             print(f"No answer in _force_plain_json")
@@ -163,12 +163,12 @@ class OpenAILLM:
         except Exception:
             return None, None
 
-    # ---------- 主调用：拿 JSON ----------
+    # ---------- Main call: request JSON ----------
     def ask_json(self, model: str, system: str, user: str, max_answer_words: int = 20) -> Dict[str, Any]:
         if not self.available():
             raise RuntimeError("Together client not available (no key or import failure).")
 
-        # --- 针对 OSS 模型：不传 response_format，不做任何 post-process，直接回原文 ---
+        # --- For OSS models: omit response_format and unwrap raw text directly ---
         model_lc = (model or "").lower()
         is_oss = ("gpt-oss" in model_lc) or ("oss" in model_lc and "openai/" in model_lc)
         if is_oss:
@@ -179,18 +179,18 @@ class OpenAILLM:
                     {"role": "user",   "content": user},
                 ],
                 temperature=self.temperature,
-                max_tokens=3000,   # 一定要给，不要省略
+                max_tokens=3000,   # must be explicitly provided
                 top_p=1.0,
                 stream=False,
             )
             raw_txt = (resp.choices[0].message.content or "").strip()
-            unwrapped = self._unwrap_answer_text(raw_txt)   # ← 把 {"answer":"..."} 解成 "..."
-            out = {"answer": unwrapped}                     # ← 返回干净答案
+            unwrapped = self._unwrap_answer_text(raw_txt)   # unwrap {"answer": "..."} to "..."
+            out = {"answer": unwrapped}                     # return clean answer dict
             self._log({"phase": "raw_no_rf", "model": model, "raw": raw_txt, "unwrapped": unwrapped})
             fr, usage = self._choice_meta(resp)
             return out
 
-        # --- 非 OSS 模型：仍走原来的三级策略 ---
+        # --- For non-OSS models: 3-tier fallback strategy (json_schema -> json_object -> regex) ---
         try:
             resp = self._client.chat.completions.create(
                 model=model,
@@ -241,7 +241,7 @@ class OpenAILLM:
                     {"role": "user",   "content": user},
                 ],
                 temperature=self.temperature,
-                max_tokens=self.max_tokens,   # ← 恢复！不要注释，否则可能返回空
+                max_tokens=self.max_tokens,   # keep set; omitting may yield empty output
                 top_p=1.0,
                 stream=False,
             )
@@ -256,10 +256,10 @@ class OpenAILLM:
             self._log({"phase": "regex_fallback", "model": model, "error": str(e3), "out": out})
             return out
 
-    # ========= 答案质量判定 =========
+    # ========= Answer quality check =========
     def _is_blank_or_unknown(self, s) -> bool:
         """
-        判定答案是否为空或“无效占位词”
+        Check whether an answer is empty or an invalid placeholder.
         """
         if s is None:
             return True
@@ -271,7 +271,7 @@ class OpenAILLM:
         bad = {"no answer", "none", "null", "n/a", "unknown"}
         return t.lower() in bad
 
-    # ---------- 训练入口：返回短答案（同步，带重试） ----------
+    # ---------- Training entrypoint: return short answer (sync, with retry loop) ----------
     def answer(
         self,
         agent_id: str,
@@ -284,8 +284,8 @@ class OpenAILLM:
         max_answer_words: int = 12
     ) -> str:
         """
-        返回纯文本短答案（不含 boxed），便于与 gold 对齐
-        若答案为空或为 No answer/None/Null/N/A/unknown（大小写不敏感），则最多重试 5 次（含首次）。
+        Return a plain-text short answer (no boxed format) for gold comparison.
+        Retries if the answer is blank or a placeholder (No answer/None/Null/N/A/unknown, case-insensitive).
         """
         if not self.available():
             raise RuntimeError("Together client not available (no key or import failure).")
@@ -361,10 +361,10 @@ class OpenAILLM:
         })
         return fallback
 
-    # ---------- 新增：异步 ask_json ----------
+    # ---------- Async ask_json ----------
     async def ask_json_async(self, model: str, system: str, user: str, max_answer_words: int = 20) -> Dict[str, Any]:
         """
-        在事件循环中，把同步 ask_json 丢到线程池执行，实现异步接口。
+        Run the synchronous ask_json inside the thread pool executor for async callers.
         """
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(
@@ -372,7 +372,7 @@ class OpenAILLM:
             lambda: self.ask_json(model, system, user, max_answer_words)
         )
 
-    # ---------- 新增：异步 answer（含同样的空/unknown 重试） ----------
+    # ---------- Async answer (with the same blank/unknown check) ----------
     async def answer_async(
         self,
         agent_id: str,
@@ -459,17 +459,17 @@ class OpenAILLM:
         })
         return fallback
 
-    # ---------- 新增：批量并发 ----------
+    # ---------- Async batch concurrency ----------
     async def answer_batch_async(self, jobs: Iterable[Dict[str, Any]], concurrency: int = 8) -> List[str]:
         """
-        并发跑多个 answer_async。
-        jobs: 可迭代的字典，每个包含 answer_async 需要的参数键：
+        Run multiple answer_async calls concurrently.
+        jobs: iterable of dicts, each containing arguments for answer_async:
             {
               "agent_id": ..., "agent_role": ..., "agent_prompt": ...,
               "question": ..., "context": ..., "entity_block": "", "relation_block": "",
               "max_answer_words": 12
             }
-        concurrency: 同时飞多少个请求（受线程池 max_workers 与服务端限速影响）
+        concurrency: max in-flight requests (bounded by thread pool max_workers and server rate limits)
         """
         sem = asyncio.Semaphore(max(1, int(concurrency)))
 

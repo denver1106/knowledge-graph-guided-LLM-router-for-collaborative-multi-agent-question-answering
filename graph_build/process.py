@@ -40,6 +40,7 @@ def _build_one_sample(sample, args, nlp, embedder, agents):
         use_llm=bool(getattr(args, "use_llm", 1)),
         temperature=float(getattr(args, "llm_temp", 0.0)),
         max_tokens=int(getattr(args, "llm_max_tokens", 400)),
+        model=getattr(args, "llm_model", None),
     )
     g = build_graph_qa(
         sample, nlp, embedder, agents, llm_connector,

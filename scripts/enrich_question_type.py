@@ -37,7 +37,7 @@ def _load_2wiki(split: str):
 def _load_hotpotqa(split: str, config: str):
     from datasets import load_dataset
     # Common configs: "distractor" or "fullwiki"
-    return load_dataset("hotpot_qa", config, split=split)
+    return load_dataset("hotpotqa/hotpot_qa", config, split=split)
 
 # -----------------------------
 # Utilities
