@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-import os, json, torch, asyncio
+import os, json, torch, asyncio, traceback
 from typing import Any
 from tqdm import tqdm
 
@@ -108,43 +108,68 @@ def process_dataset_parallel(ds, args, nlp, embedder, agents, max_workers: int =
         g, data_obj = _build_one_sample(sample, args, nlp, embedder, agents)
         return idx, exid, g, data_obj, False
 
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = {executor.submit(worker, i, s): i for i, s in enumerate(samples)}
-        pbar = tqdm(total=len(futures), desc="BuildGraphs", unit="sample")
+    def _save_result(exid, g, data_obj, was_cached):
+        nonlocal kept
+        if g is None:
+            return
+        if not was_cached:
+            # Write JSON atomically
+            g.setdefault("meta", {})
+            g["meta"]["example_id"] = int(exid)
+            seq = f"{exid:06d}"
+            fname = f"{seq}_{md5(g['question'])}.graph.json"
+            tmp = os.path.join(args.out_json, f".tmp_{seq}.json")
+            dst = os.path.join(args.out_json, fname)
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(g, f, ensure_ascii=False)
+            os.replace(tmp, dst)
 
-        for fut in as_completed(futures):
+        if save_pyg and data_obj is not None:
+            # Attach example_id to PyG Data
             try:
-                idx, exid, g, data_obj, was_cached = fut.result()
-                if g is None:
-                    pbar.update(1)
-                    continue
+                data_obj.example_id = int(exid)
+            except Exception:
+                pass
+            graphs.append((exid, data_obj))
+        kept += 1
 
-                if not was_cached:
-                    # Write JSON atomically
-                    g.setdefault("meta", {})
-                    g["meta"]["example_id"] = int(exid)
-                    seq = f"{exid:06d}"
-                    fname = f"{seq}_{md5(g['question'])}.graph.json"
-                    tmp = os.path.join(args.out_json, f".tmp_{seq}.json")
-                    dst = os.path.join(args.out_json, fname)
-                    with open(tmp, "w", encoding="utf-8") as f:
-                        json.dump(g, f, ensure_ascii=False)
-                    os.replace(tmp, dst)
-
-                if save_pyg and data_obj is not None:
-                    # Attach example_id to PyG Data
-                    try:
-                        data_obj.example_id = int(exid)
-                    except Exception:
-                        pass
-                    graphs.append((exid, data_obj))
-                kept += 1
+    errors = 0
+    if int(max_workers) <= 1:
+        # Run directly on the main thread (preserves spaCy/Thinc GPU ContextVar!)
+        pbar = tqdm(total=len(samples), desc="BuildGraphs", unit="sample")
+        for i, s in enumerate(samples):
+            try:
+                idx, exid, g, data_obj, was_cached = worker(i, s)
+                _save_result(exid, g, data_obj, was_cached)
             except Exception as e:
-                print("Error while processing sample:", e)
-
+                errors += 1
+                print(f"[Error] Sample {i} failed: {e}", flush=True)
+                if errors <= 3:
+                    traceback.print_exc()
             pbar.update(1)
-
         pbar.close()
+    else:
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = {executor.submit(worker, i, s): i for i, s in enumerate(samples)}
+            pbar = tqdm(total=len(futures), desc="BuildGraphs", unit="sample")
+
+            for fut in as_completed(futures):
+                try:
+                    idx, exid, g, data_obj, was_cached = fut.result()
+                    _save_result(exid, g, data_obj, was_cached)
+                except Exception as e:
+                    errors += 1
+                    print(f"[Error] Sample failed: {e}", flush=True)
+                    if errors <= 3:
+                        traceback.print_exc()
+                pbar.update(1)
+
+            pbar.close()
+
+    if len(samples) > 0 and kept == 0:
+        raise RuntimeError(
+            f"All {len(samples)} samples failed ({errors} errors); 0 JSON graphs were created in {args.out_json}."
+        )
 
     if save_pyg:
         # === Sort by id before saving ===

@@ -57,6 +57,12 @@ def main():
         if spacy.prefer_gpu():
             print("[Info] spaCy GPU acceleration enabled.")
     nlp = spacy.load("en_core_web_trf")
+    try:
+        _ = nlp("Barack Obama visited Paris.")
+    except Exception as e:
+        print(f"[Warn] spaCy GPU smoke test failed ({e}); falling back to CPU.")
+        spacy.require_cpu()
+        nlp = spacy.load("en_core_web_trf")
     print("en_core_web_trf loaded")
     # Embedder
     embedder = None
