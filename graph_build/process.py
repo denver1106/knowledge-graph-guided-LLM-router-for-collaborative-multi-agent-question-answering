@@ -4,7 +4,7 @@ from typing import Any
 from tqdm import tqdm
 
 from .agents import AgentLLMConnector
-from .utils import md5
+from .utils import md5, normalize_space
 from .pyg_utils import embed_nodes, to_hetero
 from .builders import build_graph_qa
 
@@ -51,6 +51,9 @@ def _build_one_sample(sample, args, nlp, embedder, agents):
     if g is None:
         return None, None
     
+    if not getattr(args, "out_pyg", ""):
+        return g, None
+
     emb_map = embed_nodes(embedder if getattr(args, "embed", 1) else None, g, dim_hash=getattr(args, "hash_dim", 256))
     hetero = to_hetero(g, emb_map)
     return g, hetero
@@ -62,6 +65,7 @@ def process_dataset_parallel(ds, args, nlp, embedder, agents, max_workers: int =
     Parallel version: use a thread pool to build graphs concurrently
     """
     os.makedirs(args.out_json, exist_ok=True)
+    save_pyg = bool(getattr(args, "out_pyg", ""))
     graphs = []  # store (exid, data_obj) pairs
     kept = 0
 
@@ -76,13 +80,33 @@ def process_dataset_parallel(ds, args, nlp, embedder, agents, max_workers: int =
 
     def worker(idx, sample):
         exid_raw = str(sample.get("id", "")).strip()
-        # print(exid_raw)
         try:
             exid = int(exid_raw)
         except Exception:
             exid = idx + 1  # fallback
+
+        # Resume support: reuse already-built JSON if present on disk
+        seq = f"{exid:06d}"
+        q_norm = normalize_space(sample.get("question", ""))
+        existing_path = os.path.join(args.out_json, f"{seq}_{md5(q_norm)}.graph.json")
+        if os.path.exists(existing_path):
+            if not save_pyg:
+                return idx, exid, {"_cached": True}, None, True
+            try:
+                with open(existing_path, "r", encoding="utf-8") as f:
+                    g = json.load(f)
+                emb_map = embed_nodes(
+                    embedder if getattr(args, "embed", 1) else None,
+                    g,
+                    dim_hash=getattr(args, "hash_dim", 256),
+                )
+                data_obj = to_hetero(g, emb_map)
+                return idx, exid, g, data_obj, True
+            except Exception:
+                pass
+
         g, data_obj = _build_one_sample(sample, args, nlp, embedder, agents)
-        return idx, exid, g, data_obj
+        return idx, exid, g, data_obj, False
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {executor.submit(worker, i, s): i for i, s in enumerate(samples)}
@@ -90,29 +114,30 @@ def process_dataset_parallel(ds, args, nlp, embedder, agents, max_workers: int =
 
         for fut in as_completed(futures):
             try:
-                idx, exid, g, data_obj = fut.result()
+                idx, exid, g, data_obj, was_cached = fut.result()
                 if g is None:
                     pbar.update(1)
                     continue
 
-                # Write JSON
-                g.setdefault("meta", {})
-                g["meta"]["example_id"] = int(exid)
-                seq = f"{exid:06d}"
-                fname = f"{seq}_{md5(g['question'])}.graph.json"
-                tmp = os.path.join(args.out_json, f".tmp_{seq}.json")
-                dst = os.path.join(args.out_json, fname)
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(g, f, ensure_ascii=False)
-                os.replace(tmp, dst)
+                if not was_cached:
+                    # Write JSON atomically
+                    g.setdefault("meta", {})
+                    g["meta"]["example_id"] = int(exid)
+                    seq = f"{exid:06d}"
+                    fname = f"{seq}_{md5(g['question'])}.graph.json"
+                    tmp = os.path.join(args.out_json, f".tmp_{seq}.json")
+                    dst = os.path.join(args.out_json, fname)
+                    with open(tmp, "w", encoding="utf-8") as f:
+                        json.dump(g, f, ensure_ascii=False)
+                    os.replace(tmp, dst)
 
-                # Attach example_id to PyG Data
-                try:
-                    data_obj.example_id = int(exid)
-                except Exception:
-                    pass
-
-                graphs.append((exid, data_obj))
+                if save_pyg and data_obj is not None:
+                    # Attach example_id to PyG Data
+                    try:
+                        data_obj.example_id = int(exid)
+                    except Exception:
+                        pass
+                    graphs.append((exid, data_obj))
                 kept += 1
             except Exception as e:
                 print("Error while processing sample:", e)
@@ -121,12 +146,15 @@ def process_dataset_parallel(ds, args, nlp, embedder, agents, max_workers: int =
 
         pbar.close()
 
-    # === Sort by id before saving ===
-    graphs.sort(key=lambda x: x[0])
-    graphs_in_order = [obj for _, obj in graphs]
+    if save_pyg:
+        # === Sort by id before saving ===
+        graphs.sort(key=lambda x: x[0])
+        graphs_in_order = [obj for _, obj in graphs]
 
-    torch.save(graphs_in_order, args.out_pyg)
-    print(f"[OK] Saved {len(graphs_in_order)} graphs (ordered by id) -> {args.out_pyg}")
+        torch.save(graphs_in_order, args.out_pyg)
+        print(f"[OK] Saved {len(graphs_in_order)} graphs (ordered by id) -> {args.out_pyg}")
+    else:
+        print(f"[OK] Built/verified {kept} JSON graphs (skipped raw .pt export)")
     print(f"[Info] JSON graphs dir: {args.out_json}")
 
 

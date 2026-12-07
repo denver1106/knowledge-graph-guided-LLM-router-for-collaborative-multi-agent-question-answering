@@ -53,6 +53,9 @@ def main():
     print(f"Task: {args.task} | Split: {args.split}")
 
 
+    if (args.device == "cuda") or (args.device == "auto" and torch.cuda.is_available()):
+        if spacy.prefer_gpu():
+            print("[Info] spaCy GPU acceleration enabled.")
     nlp = spacy.load("en_core_web_trf")
     print("en_core_web_trf loaded")
     # Embedder
