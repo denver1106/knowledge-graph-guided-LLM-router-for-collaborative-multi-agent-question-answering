@@ -35,7 +35,8 @@ DEFAULT_HF_MODEL_MAP: Dict[str, str] = {
     "BACKBONE::qwen2p5_7b_turbo": "Qwen/Qwen2.5-7B-Instruct",
     "BACKBONE::llama3_8b_lite": "meta-llama/Meta-Llama-3-8B-Instruct",
     "BACKBONE::gpt_oss_20b": "openai/gpt-oss-20b",
-    "BACKBONE::mixtral_8x7b": "mistralai/Mixtral-8x7B-Instruct-v0.1",
+    # Official NeuralMagic/vLLM 4-bit compressed-tensors (~25 GB VRAM; fits A100 40GB & H100 80GB cleanly)
+    "BACKBONE::mixtral_8x7b": "nm-testing/Mixtral-8x7B-Instruct-v0.1-W4A16-quantized",
 }
 
 
@@ -211,21 +212,25 @@ def resolve_vllm_kwargs(
     major, _ = torch.cuda.get_device_capability(0) if torch.cuda.is_available() else (0, 0)
 
     if "mixtral" in backbone_id.lower() or "mixtral" in model_lc:
+        # Enforce eager mode for quantized Mixtral MoE to avoid CUDA graph silent NaN/empty outputs
+        kwargs["enforce_eager"] = True
         q = (mixtral_quant or "auto").lower()
         if q == "auto":
-            if "awq" in model_lc:
-                kwargs["quantization"] = "awq"
+            if "w4a16" in model_lc or "compressed" in model_lc:
+                # Let vLLM auto-detect compressed-tensors from config.json
+                kwargs["dtype"] = "float16"
+            elif "awq" in model_lc:
+                kwargs["quantization"] = "awq_marlin"
+                kwargs["dtype"] = "float16"
             elif major >= 9:
-                # H100 (Hopper, sm90): native FP8 (~48 GB VRAM, high speed and near-BF16 quality)
+                # H100 (Hopper, sm90): native FP8 (~48 GB VRAM)
                 kwargs["quantization"] = "fp8"
             else:
-                # A100 (Ampere, sm80): 4-bit bitsandbytes fits comfortably in 40GB/80GB VRAM
-                kwargs["quantization"] = "bitsandbytes"
-                kwargs["load_format"] = "bitsandbytes"
+                kwargs["dtype"] = "float16"
         elif q != "none":
             kwargs["quantization"] = q
-            if q == "bitsandbytes":
-                kwargs["load_format"] = "bitsandbytes"
+            if q in ("awq", "awq_marlin", "gptq", "gptq_marlin", "compressed-tensors"):
+                kwargs["dtype"] = "float16"
     elif "gpt-oss" in model_lc:
         # Native MXFP4 weights; let vLLM auto-select dtype/quantization
         pass
@@ -233,6 +238,33 @@ def resolve_vllm_kwargs(
         kwargs["dtype"] = "bfloat16"
 
     return kwargs
+
+
+def purge_backbones_from_cache(cache_path: str, backbones: List[str]) -> int:
+    """Remove all cache entries belonging to the given backbone IDs while preserving others."""
+    if not os.path.exists(cache_path) or not backbones:
+        return 0
+    prefixes = tuple(f"{bb}::AGENT::" for bb in backbones)
+    kept_lines: List[str] = []
+    removed = 0
+    with open(cache_path, "r", encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+                aid = str(rec.get("agent_id", ""))
+                if aid.startswith(prefixes):
+                    removed += 1
+                    continue
+            except Exception:
+                pass
+            kept_lines.append(line)
+    tmp_path = cache_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.writelines(kept_lines)
+    os.replace(tmp_path, cache_path)
+    return removed
 
 
 def cleanup_vllm(llm):
@@ -277,8 +309,14 @@ def parse_args():
         "--mixtral_quant",
         type=str,
         default="auto",
-        choices=["auto", "fp8", "awq", "bitsandbytes", "none"],
-        help="Quantization for Mixtral-8x7B ('auto': fp8 on H100, bitsandbytes on A100)",
+        choices=["auto", "compressed-tensors", "fp8", "awq", "awq_marlin", "gptq", "gptq_marlin", "none"],
+        help="Quantization for Mixtral-8x7B ('auto' detects W4A16/AWQ/FP8 automatically)",
+    )
+    ap.add_argument(
+        "--purge_backbones",
+        nargs="*",
+        default=None,
+        help="Optional backbone IDs to delete from cache before running inference (e.g., to recompute a failed model)",
     )
     ap.add_argument("--temperature", type=float, default=0.7)
     ap.add_argument("--top_p", type=float, default=0.95)
@@ -314,6 +352,10 @@ def main():
         bb = ag.get("backbone_id", "")
         if bb:
             by_backbone[bb].append(ag)
+
+    if args.purge_backbones:
+        n_removed = purge_backbones_from_cache(args.cache_path, args.purge_backbones)
+        print(f"[Purge] Removed {n_removed} cached entries for {args.purge_backbones} from {args.cache_path}")
 
     target_backbones = args.only_backbones if args.only_backbones else list(by_backbone.keys())
     samples = collect_unique_questions(args.pt_paths, args.json_dirs)
@@ -375,6 +417,26 @@ def main():
             top_p=args.top_p,
             max_tokens=(args.max_tokens_oss if is_oss else args.max_tokens),
         )
+
+        # Sanity check on 1 prompt before running thousands of inferences
+        sanity_msgs = build_messages(
+            agent_role="raw",
+            agent_prompt="Answer the question briefly.",
+            question="What is the capital of France?",
+            context="Paris is the capital and most populous city of France.",
+            max_answer_words=10,
+            merge_system_into_user=merge_sys,
+        )
+        sanity_out = llm.chat(messages=[sanity_msgs], sampling_params=sampling_params, use_tqdm=False)
+        sanity_raw = (sanity_out[0].outputs[0].text or "").strip() if (sanity_out and sanity_out[0].outputs) else ""
+        sanity_ans = clean_answer(sanity_raw, max_answer_words=10)
+        print(f"[SanityCheck] {bb} raw={sanity_raw[:160]!r} -> cleaned={sanity_ans!r}")
+        if not sanity_raw or sanity_ans.lower() == "no answer":
+            cleanup_vllm(llm)
+            raise RuntimeError(
+                f"Sanity check FAILED for {bb} ({hf_model}): got empty/'No answer' output (raw={sanity_raw!r}). "
+                f"Aborting before writing bad entries to cache."
+            )
 
         # Process in chunks so cache is continuously flushed to disk
         pbar = tqdm(total=len(pending), desc=f"Infer[{bb}]", unit="prompt")
