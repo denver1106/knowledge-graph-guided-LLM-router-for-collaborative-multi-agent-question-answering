@@ -14,7 +14,7 @@ Vì tài nguyên có hạn và cần kết quả sớm, nhóm chạy **bản rú
 | --- | --- | --- |
 | HotpotQA | Long | Đã chạy bằng PR #2; cần chạy lại theo quy trình này |
 | 2WikiMultihopQA | Huy | Đang chạy bằng PR #1 |
-| NewsQA | Nam | Chưa chạy |
+| NewsQA | Nam | Xong bước 1–3 (graph); chờ bước 4 |
 | TriviaQA | Chưa có người (ai xong trước thì nhận) | Chưa chạy |
 
 Bước 4 (sinh câu trả lời bằng vLLM) **chia theo backbone, không chia theo dataset**. Mỗi người dùng tài khoản Kaggle của mình và chạy một backbone cho cả 4 dataset. Cách này chỉ cần nạp mỗi model 4 lần thay vì 16 lần, và cộng dồn được quota GPU của nhiều tài khoản.
@@ -48,7 +48,15 @@ Tổng cộng 500 mẫu, tức 500 × 24 = **12.000 câu trả lời của agent
 
 - Tập test giữ nguyên slice của paper (`validation[100:200]`) để số liệu so được với Bảng 2.
 - Val chỉ dùng để chọn checkpoint và chọn K. Test chỉ chạy một lần ở cuối.
-- NewsQA: dataloader cắt dòng trước rồi mới lọc các mẫu thiếu đáp án, nên số mẫu thực tế có thể ít hơn. Ghi số thực tế vào `run_info.md`.
+- **NewsQA lấy theo số câu có đáp án, không theo slice cố định.** NewsQA có nhiều câu không có đáp án; cắt `[0:300]`, `[0:100]`, `[100:200]` rồi lọc chỉ còn 234 / 65 / 68 mẫu. Nhóm chọn lấy **N câu có đáp án đầu tiên** tính từ `--start` (dùng `--limit N`, không dùng `--end`), test bắt đầu ngay sau dòng val cuối cùng:
+
+    | Phần | `--split` | `--start` | `--limit` | Dòng gốc | ID |
+    | --- | --- | --- | --- | --- | --- |
+    | train | train | 0 | 300 | 0–394 | 1–395 |
+    | val | validation | 0 | 100 | 0–147 | 501–648 |
+    | test | validation | 148 | 100 | 149–283 | 650–784 |
+
+    Cách này lệch slice test của paper (`validation[100:200]`), nên ghi vào bảng "Khác paper". HotpotQA, 2Wiki và TriviaQA không lọc mẫu nên vẫn dùng slice cố định.
 - Nếu sau này còn giờ GPU, chạy bổ sung `train[300:500]` để đủ 500 mẫu như paper. Cache đã có sẽ được giữ lại, không phải chạy lại.
 
 ---
@@ -287,7 +295,7 @@ Cả 4 ablation dùng lại cache của bước 4 nên không tốn thêm GPU. C
 | --- | --- | --- |
 | HotpotQA | `enrich_question_type.py --dataset hotpotqa`; 2 type: comparison, bridge | Chạy lại theo pipeline chung; kết quả PR #2 giữ làm thí nghiệm phụ |
 | 2Wiki | `enrich_question_type.py --dataset 2wiki`; 4 type trong `prompts/2wiki.json` | Notebook PR #1 đang dùng temperature 0.7 và 500 mẫu train: chạy lại theo cấu hình chuẩn |
-| NewsQA | `enrich_question_type_llm.py`; 8 type trong `prompts/newsqa.json` | Số mẫu có thể ít hơn sau khi lọc. Bài báo dài bị cắt còn 3500 ký tự: đo tỷ lệ đáp án gold còn nằm trong context sau khi cắt |
+| NewsQA | `enrich_question_type_llm.py`; 8 type trong `prompts/newsqa.json` | **Đã xong bước 1–3** (Nam): 300 / 100 / 100, lấy theo số câu có đáp án (mục 2). Context trong bản HF này ngắn (khoảng 1.200 ký tự), nên 94–100% đáp án gold còn trong context sau khi cắt. Khoảng 5 câu hỏi liên tiếp dùng chung một bài báo. Chưa gắn question type |
 | TriviaQA | `enrich_question_type_llm.py`; 8 type trong `prompts/triviaqa.json` | Tải vài GB; context là cả trang Wikipedia; đáp án gold là `normalized_value` (chữ thường); dataloader in toàn bộ mẫu đầu tiên ra màn hình. Cũng đo tỷ lệ đáp án còn trong context sau khi cắt |
 
 ---
@@ -297,6 +305,7 @@ Cả 4 ablation dùng lại cache của bước 4 nên không tốn thêm GPU. C
 | Mục | Paper | Nhóm |
 | --- | --- | --- |
 | Số mẫu train | 500 | 300 |
+| Cách lấy mẫu NewsQA | Slice cố định, test = `validation[100:200]` | 300 / 100 / 100 câu có đáp án đầu tiên; test = dòng 149–283 |
 | Cạnh agent→entity | Agent tự chọn entity bằng LLM | Heuristic (`--use_llm 0`) |
 | Cách gọi backbone | API Together | vLLM local trên Kaggle 2× T4, fp16 |
 | Qwen / Llama | Bản Turbo / Lite | Bản Instruct gốc |
@@ -316,7 +325,7 @@ Merge PR #1 vào `main` trước tiên; sau đó mọi người làm trên nhán
 
 **Checklist trước khi nộp kết quả một dataset**
 - [ ] Chạy trên commit `main` đã ghi trong `run_info.md`, không có thay đổi chưa commit.
-- [ ] Số mẫu: 300 / 100 / 100 (hoặc ghi rõ số thực tế nếu ít hơn).
+- [ ] Số mẫu: 300 / 100 / 100 (NewsQA lấy theo số câu có đáp án, xem mục 2).
 - [ ] Graph dựng với `--use_llm 0`; node question được embed từ nội dung câu hỏi.
 - [ ] Cache đủ 12.000 cặp, temperature 0.2, tỷ lệ "No answer" từng backbone dưới 25%.
 - [ ] Train với `--use_llm 0 --eval_allow_llm 0`; không có agent nào bị gán "unanswerable".
