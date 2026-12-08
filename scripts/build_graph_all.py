@@ -18,7 +18,7 @@ def parse_args():
     ap.add_argument("--start", type=int, default=None, help="Absolute start row index (0-based, inclusive)")
     ap.add_argument("--end", type=int, default=None, help="Absolute end row index (0-based, exclusive)")
     ap.add_argument("--limit", type=int, default=-1)
-    ap.add_argument("--max_workers", type=int, default=4)
+    ap.add_argument("--max_workers", type=int, default=1, help="Worker threads (forced to 1 when spaCy GPU is active)")
     ap.add_argument("--device", type=str, choices=["auto", "cpu", "cuda", "mps"], default="auto")
 
     ap.add_argument("--out_json", type=str, default="data/graphs_json")
@@ -53,14 +53,17 @@ def main():
     print(f"Task: {args.task} | Split: {args.split}")
 
 
+    spacy_on_gpu = False
     if (args.device == "cuda") or (args.device == "auto" and torch.cuda.is_available()):
         if spacy.prefer_gpu():
+            spacy_on_gpu = True
             print("[Info] spaCy GPU acceleration enabled.")
     nlp = spacy.load("en_core_web_trf")
     try:
         _ = nlp("Barack Obama visited Paris.")
     except Exception as e:
         print(f"[Warn] spaCy GPU smoke test failed ({e}); falling back to CPU.")
+        spacy_on_gpu = False
         spacy.require_cpu()
         nlp = spacy.load("en_core_web_trf")
     print("en_core_web_trf loaded")
@@ -102,8 +105,17 @@ def main():
     if args.limit is None or args.limit <= 0:
         args.limit = len(ds_list)
 
-    # Parallel processing across samples
-    process_dataset_parallel(ds_list, args, nlp, embedder, agents, max_workers=args.max_workers)
+    # Force single-threaded execution when spaCy runs on GPU (Thinc CupyOps uses a thread-local ContextVar)
+    effective_workers = int(args.max_workers)
+    if spacy_on_gpu and effective_workers > 1:
+        print(
+            f"[Warn] spaCy GPU is active; forcing max_workers=1 (was {effective_workers}) "
+            f"to avoid thread-local Thinc/CuPy ContextVar errors."
+        )
+        effective_workers = 1
+
+    # Process samples (main thread when max_workers <= 1, thread pool otherwise)
+    process_dataset_parallel(ds_list, args, nlp, embedder, agents, max_workers=effective_workers)
 
 
 if __name__ == "__main__":

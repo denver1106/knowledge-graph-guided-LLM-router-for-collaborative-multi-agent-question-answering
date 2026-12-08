@@ -36,7 +36,7 @@ class OpenAILLM:
         max_workers: int = 8,  # thread pool concurrency
     ):
         self.default_model = model
-        self.temperature = 0.9
+        self.temperature = float(temperature)
         self.max_tokens = max_tokens
         self.stream = bool(stream)
 

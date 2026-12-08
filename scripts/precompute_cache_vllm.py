@@ -55,7 +55,7 @@ def limit_words(s: str, max_words: int) -> str:
     return " ".join(toks)
 
 
-def unwrap_answer_text(txt: str) -> str:
+def unwrap_answer_text(txt: str, allow_raw_fallback: bool = True) -> str:
     s = (txt or "").strip()
     if not s:
         return s
@@ -90,11 +90,23 @@ def unwrap_answer_text(txt: str) -> str:
             return maybe["answer"].strip()
     except Exception:
         pass
-    return target
+    return target if allow_raw_fallback else ""
 
 
-def clean_answer(raw_txt: str, max_answer_words: int = 20) -> str:
-    ans = unwrap_answer_text(raw_txt)
+def clean_answer(
+    raw_txt: str,
+    max_answer_words: int = 20,
+    finish_reason: Optional[str] = None,
+    is_oss: bool = False,
+) -> str:
+    # For reasoning models (e.g. gpt-oss) truncated mid-thought before 'assistantfinal',
+    # avoid falling back to the first N words of raw chain-of-thought reasoning.
+    truncated_mid_reasoning = (
+        bool(is_oss)
+        and (finish_reason == "length")
+        and ("assistantfinal" not in (raw_txt or ""))
+    )
+    ans = unwrap_answer_text(raw_txt, allow_raw_fallback=(not truncated_mid_reasoning))
     ans = canon_text(ans).strip().strip('"').strip("'").strip()
     ans = limit_words(ans, max_answer_words)
     return ans if ans else "No answer"
@@ -318,10 +330,10 @@ def parse_args():
         default=None,
         help="Optional backbone IDs to delete from cache before running inference (e.g., to recompute a failed model)",
     )
-    ap.add_argument("--temperature", type=float, default=0.7)
+    ap.add_argument("--temperature", type=float, default=0.2, help="Sampling temperature (0.2 per paper Appendix B.3)")
     ap.add_argument("--top_p", type=float, default=0.95)
     ap.add_argument("--max_tokens", type=int, default=512)
-    ap.add_argument("--max_tokens_oss", type=int, default=2048, help="Higher token budget for reasoning models like gpt-oss-20b")
+    ap.add_argument("--max_tokens_oss", type=int, default=4096, help="Higher token budget for reasoning models like gpt-oss-20b")
     ap.add_argument("--max_answer_words", type=int, default=20)
     ap.add_argument("--max_model_len", type=int, default=8192)
     ap.add_argument("--gpu_memory_utilization", type=float, default=0.90)
@@ -428,9 +440,11 @@ def main():
             merge_system_into_user=merge_sys,
         )
         sanity_out = llm.chat(messages=[sanity_msgs], sampling_params=sampling_params, use_tqdm=False)
-        sanity_raw = (sanity_out[0].outputs[0].text or "").strip() if (sanity_out and sanity_out[0].outputs) else ""
-        sanity_ans = clean_answer(sanity_raw, max_answer_words=10)
-        print(f"[SanityCheck] {bb} raw={sanity_raw[:160]!r} -> cleaned={sanity_ans!r}")
+        sanity_first = sanity_out[0].outputs[0] if (sanity_out and sanity_out[0].outputs) else None
+        sanity_raw = (sanity_first.text or "").strip() if sanity_first else ""
+        sanity_fr = getattr(sanity_first, "finish_reason", None) if sanity_first else None
+        sanity_ans = clean_answer(sanity_raw, max_answer_words=10, finish_reason=sanity_fr, is_oss=is_oss)
+        print(f"[SanityCheck] {bb} finish_reason={sanity_fr!r} raw={sanity_raw[:160]!r} -> cleaned={sanity_ans!r}")
         if not sanity_raw or sanity_ans.lower() == "no answer":
             cleanup_vllm(llm)
             raise RuntimeError(
@@ -439,6 +453,7 @@ def main():
             )
 
         # Process in chunks so cache is continuously flushed to disk
+        truncated_count = 0
         pbar = tqdm(total=len(pending), desc=f"Infer[{bb}]", unit="prompt")
         for start in range(0, len(pending), args.batch_size):
             chunk = pending[start : start + args.batch_size]
@@ -447,8 +462,17 @@ def main():
 
             with open(args.cache_path, "a", encoding="utf-8") as f:
                 for (md, aid, _), out in zip(chunk, outputs):
-                    raw_txt = (out.outputs[0].text or "").strip() if out.outputs else ""
-                    ans = clean_answer(raw_txt, max_answer_words=args.max_answer_words)
+                    first = out.outputs[0] if out.outputs else None
+                    raw_txt = (first.text or "").strip() if first else ""
+                    fr = getattr(first, "finish_reason", None) if first else None
+                    if fr == "length":
+                        truncated_count += 1
+                    ans = clean_answer(
+                        raw_txt,
+                        max_answer_words=args.max_answer_words,
+                        finish_reason=fr,
+                        is_oss=is_oss,
+                    )
                     rec = {"qid_md5": md, "agent_id": aid, "answer": ans}
                     f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                     seen.add(f"{md}::{aid}")
@@ -456,6 +480,8 @@ def main():
             pbar.update(len(chunk))
         pbar.close()
 
+        trunc_pct = truncated_count / max(len(pending), 1) * 100.0
+        print(f"[Stats] {bb}: finish_reason=='length' (truncated) = {truncated_count}/{len(pending)} ({trunc_pct:.2f}%)")
         print(f"[OK] Finished {bb}. Unloading model...")
         cleanup_vllm(llm)
 
