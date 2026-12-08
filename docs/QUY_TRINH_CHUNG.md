@@ -14,7 +14,7 @@ Vì tài nguyên có hạn và cần kết quả sớm, nhóm chạy **bản rú
 | --- | --- | --- |
 | HotpotQA | Long | Đã chạy bằng PR #2; cần chạy lại theo quy trình này |
 | 2WikiMultihopQA | Huy | Đang chạy bằng PR #1 |
-| NewsQA | Nam | Xong bước 1–3 (graph); chờ bước 4 |
+| NewsQA | Nam | Xong bước 1–3 ([Kaggle](https://www.kaggle.com/datasets/namnguynnnn/agentrouter-newsqa-graphs)); chờ bước 4 |
 | TriviaQA | Chưa có người (ai xong trước thì nhận) | Chưa chạy |
 
 Bước 4 (sinh câu trả lời bằng vLLM) **chia theo backbone, không chia theo dataset**. Mỗi người dùng tài khoản Kaggle của mình và chạy một backbone cho cả 4 dataset. Cách này chỉ cần nạp mỗi model 4 lần thay vì 16 lần, và cộng dồn được quota GPU của nhiều tài khoản.
@@ -239,6 +239,15 @@ runs/<ds>_router/
 ```
 
 - `data/`, `cache/` và `runs/` không commit lên Git; chia sẻ qua Kaggle Dataset.
+
+**Dữ liệu đã chia sẻ trên Kaggle** (gắn vào notebook qua *Add Input*, hoặc tải bằng `kaggle datasets download -d <slug> --unzip`):
+
+| Dataset | Kaggle | Nội dung | Người upload |
+| --- | --- | --- | --- |
+| NewsQA | [namnguynnnn/agentrouter-newsqa-graphs](https://www.kaggle.com/datasets/namnguynnnn/agentrouter-newsqa-graphs) | Bước 1–3: `*_json_raw`, `*_json`, `*_pyg.pt`, `run_info.md` | Nam |
+| HotpotQA | Chưa có |  | Long |
+| 2Wiki | Chưa có |  | Huy |
+| TriviaQA | Chưa có |  |  |
 - Các file trong `cache/` không được xóa hay sửa tay.
 
 ---
