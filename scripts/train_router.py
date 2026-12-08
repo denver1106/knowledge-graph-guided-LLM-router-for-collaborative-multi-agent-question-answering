@@ -197,7 +197,10 @@ def parse_args():
 def _load_ckpt_into_trainer(trainer: Trainer, ckpt_path: str):
     if not (ckpt_path and os.path.exists(ckpt_path)):
         raise FileNotFoundError(f"Checkpoint not found: {ckpt_path}")
-    ckpt = torch.load(ckpt_path, map_location="cpu")
+    try:
+        ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    except TypeError:
+        ckpt = torch.load(ckpt_path, map_location="cpu")
     print(f"[eval_only] loading checkpoint from: {ckpt_path}")
 
     if "metadata" in ckpt:
@@ -382,7 +385,10 @@ def main():
     best_val_em = -1.0  # for display only
 
     if getattr(args, "resume", "") and os.path.exists(args.resume):
-        ckpt = torch.load(args.resume, map_location="cpu")
+        try:
+            ckpt = torch.load(args.resume, map_location="cpu", weights_only=False)
+        except TypeError:
+            ckpt = torch.load(args.resume, map_location="cpu")
         print(f"[resume] loading checkpoint from: {args.resume}")
 
         if "metadata" in ckpt:
