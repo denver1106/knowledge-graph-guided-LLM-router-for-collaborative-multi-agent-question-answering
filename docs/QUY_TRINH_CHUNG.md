@@ -237,6 +237,15 @@ python -u scripts/train_router.py --eval_only --eval_split both --dataset $DS \
 
 Kết quả nằm trong `$RUN/eval_only_topk1_24_results.jsonl`, kèm EM/F1 của từng agent trên test.
 
+**Cách nhanh: bước 5–6, baseline và ablation bằng một lệnh.** `scripts/run_router_experiments.py` gộp các file cache, tính 5 baseline và A1, train router chính cùng A2/A3/A4 với 3 seed, quét K = 1–24 (chọn K trên val, báo cáo test), rồi ghi `results.md` (trung bình ± độ lệch chuẩn) và `results.json`. Đã train rồi thì chạy lại chỉ tính lại bảng.
+
+```bash
+python scripts/run_router_experiments.py --dataset $DS --data_dir $D \
+  --cache "cache/answers_*.jsonl" --out_root runs/$DS --device cuda
+```
+
+Phần quét K tính phân phối của router một lần cho mỗi câu rồi vote cho mọi K, nên nhanh hơn `--eval_only` mà cho đúng cùng con số (đã đối chiếu trên cùng checkpoint).
+
 ---
 
 ## 7. Thư mục và lưu trữ
@@ -313,12 +322,19 @@ Mọi con số đưa vào bảng chung là EM/F1 trên test (100 câu), tính b�
 
 Cả 4 ablation dùng lại cache của bước 4 nên không tốn thêm GPU. Chúng trả lời câu hỏi mà paper chưa kiểm tra: knowledge graph có thực sự giúp router không.
 
-| ID | Thay đổi so với cấu hình chuẩn | Câu hỏi trả lời | Cần viết code |
+| ID | Thay đổi so với cấu hình chuẩn | Câu hỏi trả lời | Cách chạy |
 | --- | --- | --- | --- |
-| A1 | Trọng số agent cố định cho mọi câu, học trên train | Mức cải thiện có chỉ đến từ prior chung của dataset không? | Có, nhỏ |
-| A2 | Router chỉ dùng embedding câu hỏi và agent (MLP, không có graph) | Graph có hơn một router thường không? | Có |
-| A3 | Bỏ cạnh agent→entity (`manages`, `managed_by`) | Cạnh agent→entity có ích không? | Có, nhỏ (lọc cạnh khi load graph) |
-| A4 | Loss cross-entropy theo agent tốt nhất thay cho KL | Nhãn mềm có cần không? | Có, nhỏ |
+| A1 | Trọng số agent cố định cho mọi câu: softmax(F1 trung bình trên train / τ) | Mức cải thiện có chỉ đến từ prior chung của dataset không? | `scripts/ablation_fixed_prior.py` (không train) |
+| A2 | Router không có message passing: chỉ embedding câu hỏi và agent | Graph có hơn một router thường không? | `train_router.py --layers 0` |
+| A3 | Bỏ cạnh agent→entity | Cạnh agent→entity có ích không? | `train_router.py --drop_edges manages managed_by` |
+| A4 | Nhãn one-hot vào agent tốt nhất (cross-entropy) thay cho nhãn mềm (KL) | Nhãn mềm có cần không? | `train_router.py --loss ce` |
+
+A2–A4 dùng đúng lệnh bước 5, chỉ thêm tham số trong bảng, cũng chạy 3 seed và quét K như bước 6. Mỗi ablation dùng một `--out_dir` riêng (ví dụ `runs/${DS}_A3_s0`), chép file cache vào đó. A1:
+
+```bash
+python scripts/ablation_fixed_prior.py --train_pt_path $D/train_pyg.pt --val_pt_path $D/val_pyg.pt \
+  --test_pt_path $D/test_pyg.pt --cache_path $RUN/agent_answers_cache.jsonl --out_json $RUN/ablation_a1.json
+```
 
 ---
 

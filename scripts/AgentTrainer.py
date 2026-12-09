@@ -22,6 +22,7 @@ except ImportError:
 from agentrouter_train import OpenAILLM
 from agentrouter_train import RouterGNN
 from agentrouter_train import load_pyg, find_json_by_question, read_json, truncate, subgraph_blocks
+from agentrouter_train.io_utils import drop_edge_relations
 from agentrouter_train import canon_for_match, exact_match, f1_score
 
 
@@ -94,7 +95,7 @@ class Trainer:
             torch.set_default_dtype(torch.float32)
 
         # Load dataset
-        self.graphs: List[HeteroData] = load_pyg(args.pt_path)
+        self.graphs: List[HeteroData] = drop_edge_relations(load_pyg(args.pt_path), getattr(args, "drop_edges", None))
         if not self.graphs:
             raise RuntimeError(f"No graphs loaded from {args.pt_path}")
 
@@ -224,6 +225,10 @@ class Trainer:
         vals = torch.tensor([per_agent_f1[n] for n in names], dtype=torch.float)
         if torch.all(vals <= 0):
             p = torch.ones_like(vals) / max(len(vals), 1)
+        elif getattr(self.args, "loss", "kl") == "ce":
+            # Hard target on the best agent(s): KL to a one-hot target = cross-entropy (ablation A4)
+            p = (vals == vals.max()).float()
+            p = p / p.sum()
         else:
             p = torch.softmax(vals / max(tau, 1e-6), dim=0)
         p = (1 - eps) * p + eps / max(len(vals), 1)

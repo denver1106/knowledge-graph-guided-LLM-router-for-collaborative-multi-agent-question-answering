@@ -27,6 +27,7 @@ except ImportError:
 from agentrouter_train import OpenAILLM
 from agentrouter_train import RouterGNN
 from agentrouter_train import load_pyg, find_json_by_question, read_json, truncate, subgraph_blocks
+from agentrouter_train.io_utils import drop_edge_relations
 from agentrouter_train import canon_for_match, exact_match, f1_score
 
 from AgentTrainer import Trainer  
@@ -130,6 +131,12 @@ def parse_args():
     # target distribution
     parser.add_argument("--target_tau", type=float, default=0.25)
     parser.add_argument("--label_smooth", type=float, default=1e-3)
+
+    # ablations (docs/QUY_TRINH_CHUNG.md, section 9)
+    parser.add_argument("--loss", type=str, choices=["kl", "ce"], default="kl",
+                        help="kl = soft target softmax(F1/tau) (paper); ce = one-hot target on the best agent(s) (A4)")
+    parser.add_argument("--drop_edges", type=str, nargs="*", default=[],
+                        help="Relation names to remove from all graphs, e.g. manages managed_by (A3)")
 
     # entropy regs
     parser.add_argument("--entropy_reg", type=float, default=0.001)
@@ -255,8 +262,10 @@ def main():
     if not (args.test_json_dir and os.path.exists(args.test_json_dir)):
         raise FileNotFoundError(f"test_json_dir not found: {args.test_json_dir}")
 
-    val_graphs  = load_pyg(args.val_pt_path)
-    test_graphs = load_pyg(args.test_pt_path)
+    val_graphs  = drop_edge_relations(load_pyg(args.val_pt_path), args.drop_edges)
+    test_graphs = drop_edge_relations(load_pyg(args.test_pt_path), args.drop_edges)
+    if args.drop_edges:
+        print(f"[ablation] dropped edge relations: {args.drop_edges}")
 
     print(f"[Datasets] train={len(trainer.graphs)} ({args.pt_path})")
     print(f"[Datasets]  val ={len(val_graphs)}  ({args.val_pt_path})")

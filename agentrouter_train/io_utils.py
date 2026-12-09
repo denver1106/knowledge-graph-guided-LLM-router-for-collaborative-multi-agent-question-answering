@@ -14,6 +14,16 @@ def load_pyg(pt_path: str) -> List[HeteroData]:
         data = torch.load(pt_path, map_location="cpu")
     return data
 
+def drop_edge_relations(graphs: List[HeteroData], relations) -> List[HeteroData]:
+    """Remove every edge type whose relation name is in `relations` (ablations, e.g. manages/managed_by)."""
+    relations = set(relations or [])
+    if relations:
+        for g in graphs:
+            for et in list(g.edge_types):
+                if et[1] in relations:
+                    del g[et]
+    return graphs
+
 def find_json_by_question(json_dir: str, question_text: str) -> Optional[str]:
     md = __import__("hashlib").md5(question_text.encode("utf-8")).hexdigest()[:12]
     pats = sorted(glob.glob(os.path.join(json_dir, f"*_{md}.graph.json")))
