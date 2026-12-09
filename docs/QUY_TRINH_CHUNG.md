@@ -133,12 +133,27 @@ Long đã có kinh nghiệm chạy Kaggle bằng CLI (skill `kaggle-run` trong P
 
 ## 5. Chạy thử trước (bắt buộc, khoảng 1 giờ GPU)
 
-Trước khi chạy thật, mỗi người chạy backbone của mình trên **10 câu × 6 role** và ghi lại:
-- Model có nạp được trên 2× T4 không, có trả lời đúng định dạng `{"answer": ...}` không.
-- **Số câu trả lời mỗi giờ.** Nhân lên với 4 × 500 × 6 = 12.000 câu cho mỗi backbone để ước lượng tổng số giờ GPU.
-- Tỷ lệ output bị cắt vì `max_tokens`.
+Trước khi chạy thật, mỗi người chạy backbone của mình bằng notebook [`notebooks/kaggle_pilot_vllm.ipynb`](../notebooks/kaggle_pilot_vllm.ipynb) (20 câu val NewsQA × 6 role). Cách dùng:
 
-Gửi kết quả vào nhóm. Từ đó chốt model thay thế (nếu cần) và quyết định có nâng train lên 500 hay không.
+1. Tạo notebook mới trên Kaggle từ file này (*File → Import Notebook*), hoặc push bằng `kaggle kernels push --accelerator NvidiaTeslaT4`.
+2. Accelerator **GPU T4 x2**, Internet **On**, thêm input `namnguynnnn/agentrouter-newsqa-graphs`.
+3. Sửa `BACKBONES` ở cell cấu hình thành backbone của mình (ví dụ `["BACKBONE::mixtral_8x7b"]`). Cần model thay thế thì thêm vào `MODEL_MAP`.
+4. *Save & Run All*. Kết quả ở `/kaggle/working/pilot/pilot_report.md`: tốc độ sinh, output bị cắt, tỷ lệ "No answer", EM/F1.
+
+Notebook không `import torch` trước khi cài vLLM (cài vLLM thay torch trên đĩa; trộn hai bản sẽ lỗi).
+
+**Kết quả chạy thử của Nam** (2026-12-09, Kaggle T4 ×2, vLLM 0.35.0, fp16, `tensor_parallel=2`, `max_tokens=128`, 17 phút cho cả notebook):
+
+| Backbone | Model | Tốc độ sinh | Bị cắt | No answer | EM | F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen2.5-7B | `Qwen/Qwen2.5-7B-Instruct` | ~18.000 câu/giờ | 0/120 | 0% | 30,8 | 44,3 |
+| Llama-3-8B | `NousResearch/Meta-Llama-3-8B-Instruct` (bản sao không gated, vì kernel chưa gắn `HF_TOKEN`) | ~16.000 câu/giờ | 0/120 | 0% | 24,2 | 43,3 |
+
+- Mỗi lần nạp model mất khoảng 5 phút (tải + nạp lên 2 GPU).
+- Tốc độ đo trên context NewsQA ngắn (~1.200 ký tự). HotpotQA, 2Wiki, TriviaQA có context dài hơn (tới 3500 ký tự sau khi cắt) nên sẽ chậm hơn. Ước lượng thô: 12.000 câu cho mỗi backbone mất khoảng 1–2 giờ GPU, tức Qwen + Llama tốn khoảng 2–4 giờ cho cả 4 dataset, thấp hơn nhiều so với quota.
+- Trên 20 câu: 6 role cùng backbone trả lời giống hệt nhau ở 8/20 câu (Qwen) và 13/20 câu (Llama); cả 12 agent giống nhau ở 4/20 câu. Agent tốt nhất đạt F1 55,0, oracle của 12 agent đạt 69,5. Phần lớn sự khác biệt giữa các agent đến từ backbone, không phải từ role.
+
+Huy (Mixtral) và Long (gpt-oss) chạy thử tương tự rồi điền thêm vào bảng. Sau đó chốt model thay thế (nếu cần) và quyết định có nâng train lên 500 hay không.
 
 ---
 
