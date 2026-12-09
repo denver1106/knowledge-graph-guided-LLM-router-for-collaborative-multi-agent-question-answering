@@ -360,7 +360,7 @@ PR #1, #2, #3 đã merge vào `main` (2026-12-09). Mọi người `git pull orig
 - [ ] Kết quả chạy thử (mục 5): chốt model thay thế cho Mixtral và gpt-oss nếu cần.
 - [x] Sửa `precompute_cache_vllm.py`: dùng fp16 trên T4 (PR #3; chọn tự động, ép tay bằng `--dtype`).
 - [x] Merge PR #1, #2, #3 vào `main` (2026-12-09).
-- [ ] Huy: 2 điểm còn lại của PR #1, làm trong PR mới: đếm output bị cắt (`finish_reason == "length"`) và tự ép `--max_workers 1` khi spaCy chạy trên GPU. Tạm thời luôn truyền `--max_tokens_oss 4096` và `--max_workers 1`.
+- [x] Huy: đã sửa trong PR #1 trước khi merge — `max_tokens_oss` mặc định 4096 và in số output bị cắt, tự ép `max_workers=1` khi spaCy chạy GPU, temperature mặc định 0.2.
 - [ ] Long: PR #2 đã đưa `CLAUDE.md` và `.claude/skills/kaggle-run/` vào repo; xem lại nội dung cho phù hợp với cả nhóm.
 - [ ] Người phụ trách TriviaQA.
 - [ ] Long dựng notebook Kaggle chung.
