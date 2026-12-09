@@ -138,7 +138,19 @@ def load_data_samples(task: str = "newsqa",
                 return out
 
         if task == "triviaqa":
-                ds_all = load_dataset("trivia_qa", "rc")
+                # The full rc config is ~9 GB. The protocol's rows (train[0:300], validation[0:200])
+                # all sit in the first parquet shard of each split, whose rows are the first rows of
+                # the full split, so load only those shards (~635 MB).
+                ds_all = load_dataset(
+                        "mandarjoshi/trivia_qa",
+                        data_files={
+                                "train": "rc/train-00000-of-00026.parquet",
+                                "validation": "rc/validation-00000-of-00004.parquet",
+                        },
+                )
+                if end is not None and end > ds_all[split].num_rows:
+                        raise ValueError(f"triviaqa: end={end} exceeds the first {split} shard "
+                                         f"({ds_all[split].num_rows} rows); add more shards to data_files")
                 base = _add_orig_idx(ds_all[split])
                 base = _apply_absolute_slice(base, start, end)
                 ds = base

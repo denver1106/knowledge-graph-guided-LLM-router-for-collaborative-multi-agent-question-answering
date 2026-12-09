@@ -12,10 +12,10 @@ Vì tài nguyên có hạn và cần kết quả sớm, nhóm chạy **bản rú
 
 | Dataset | Bước 1–3 (graph) | Trạng thái |
 | --- | --- | --- |
-| HotpotQA | Long | Đã chạy bằng PR #2; cần chạy lại theo quy trình này |
-| 2WikiMultihopQA | Huy | Đang chạy bằng PR #1 |
+| HotpotQA | Long | Xong bước 1–3 ([Kaggle](https://www.kaggle.com/datasets/namnguynnnn/agentrouter-hotpotqa-graphs), Nam dựng local); chờ bước 4 |
+| 2WikiMultihopQA | Huy | Xong bước 1–3 ([Kaggle](https://www.kaggle.com/datasets/namnguynnnn/agentrouter-2wiki-graphs), Nam dựng local); chờ bước 4 |
 | NewsQA | Nam | Xong bước 1–3 ([Kaggle](https://www.kaggle.com/datasets/namnguynnnn/agentrouter-newsqa-graphs)); chờ bước 4 |
-| TriviaQA | Chưa có người (ai xong trước thì nhận) | Chưa chạy |
+| TriviaQA | Denver | Xong bước 1–3 ([Kaggle](https://www.kaggle.com/datasets/namnguynnnn/agentrouter-triviaqa-graphs), Nam dựng local); chờ bước 4. PR #7 của Denver chưa merge |
 
 Bước 4 (sinh câu trả lời bằng vLLM) **chia theo backbone, không chia theo dataset**. Mỗi người dùng tài khoản Kaggle của mình và chạy một backbone cho cả 4 dataset. Cách này chỉ cần nạp mỗi model 4 lần thay vì 16 lần, và cộng dồn được quota GPU của nhiều tài khoản.
 
@@ -44,7 +44,7 @@ Tổng cộng 500 mẫu, tức 500 × 24 = **12.000 câu trả lời của agent
 | HotpotQA | `hotpotqa/hotpot_qa`, cấu hình `distractor` |
 | 2WikiMultihopQA | `framolfese/2WikiMultihopQA` |
 | NewsQA | `elsayed2002/newsqa-dataset` |
-| TriviaQA | `trivia_qa`, cấu hình `rc` |
+| TriviaQA | `mandarjoshi/trivia_qa`, cấu hình `rc`; chỉ tải parquet đầu tiên của mỗi split (~635 MB thay vì 9 GB) |
 
 - Tập test giữ nguyên slice của paper (`validation[100:200]`) để số liệu so được với Bảng 2.
 - Val chỉ dùng để chọn checkpoint và chọn K. Test chỉ chạy một lần ở cuối.
@@ -192,7 +192,7 @@ python -u scripts/reembed_json_to_pt.py --json_dir $D/train_json --out_pt $D/tra
   --embed 1 --model_name bert-base-uncased --pooling mean --max_length 256 --verify_n 3
 ```
 
-**Bước 4. Sinh câu trả lời bằng vLLM, một backbone cho cả 4 dataset**, mỗi backbone ghi ra một file cache riêng:
+**Bước 4. Sinh câu trả lời bằng vLLM, một backbone cho cả 4 dataset**, mỗi backbone ghi ra một file cache riêng. Trên Kaggle dùng [`notebooks/kaggle_step4_vllm.ipynb`](../notebooks/kaggle_step4_vllm.ipynb): gắn 4 Kaggle Dataset graph ở mục 7, sửa `BACKBONES`, *Save & Run All*; notebook tự tìm mọi dataset, ghi `cache/answers_<backbone>.jsonl` và `step4_report.md`, và chạy tiếp được khi gắn output của lần trước. Lệnh tương đương:
 
 ```bash
 BB=BACKBONE::qwen2p5_7b_turbo
@@ -271,9 +271,9 @@ runs/<ds>_router/
 | Dataset | Kaggle | Nội dung | Người upload |
 | --- | --- | --- | --- |
 | NewsQA | [namnguynnnn/agentrouter-newsqa-graphs](https://www.kaggle.com/datasets/namnguynnnn/agentrouter-newsqa-graphs) | Bước 1–3: `*_json_raw`, `*_json`, `*_pyg.pt`, `run_info.md` | Nam |
-| HotpotQA | Chưa có |  | Long |
-| 2Wiki | Chưa có |  | Huy |
-| TriviaQA | Chưa có |  |  |
+| HotpotQA | [namnguynnnn/agentrouter-hotpotqa-graphs](https://www.kaggle.com/datasets/namnguynnnn/agentrouter-hotpotqa-graphs) | Bước 1–3 (có question type), `run_info.md` | Nam |
+| 2Wiki | [namnguynnnn/agentrouter-2wiki-graphs](https://www.kaggle.com/datasets/namnguynnnn/agentrouter-2wiki-graphs) | Bước 1–3 (có question type), `run_info.md` | Nam |
+| TriviaQA | [namnguynnnn/agentrouter-triviaqa-graphs](https://www.kaggle.com/datasets/namnguynnnn/agentrouter-triviaqa-graphs) | Bước 1–3, `run_info.md` | Nam |
 - Các file trong `cache/` không được xóa hay sửa tay.
 
 ---
@@ -342,10 +342,10 @@ python scripts/ablation_fixed_prior.py --train_pt_path $D/train_pyg.pt --val_pt_
 
 | Dataset | Question type (bước 2) | Điểm cần chú ý |
 | --- | --- | --- |
-| HotpotQA | `enrich_question_type.py --dataset hotpotqa`; 2 type: comparison, bridge | Chạy lại theo pipeline chung; kết quả PR #2 giữ làm thí nghiệm phụ |
-| 2Wiki | `enrich_question_type.py --dataset 2wiki`; 4 type trong `prompts/2wiki.json` | Notebook PR #1 đang dùng temperature 0.7 và 500 mẫu train: chạy lại theo cấu hình chuẩn |
+| HotpotQA | `enrich_question_type.py --dataset hotpotqa`; 2 type: comparison, bridge | **Đã xong bước 1–3** (17 phút local). Context trung vị ~5.500 ký tự; đáp án gold còn trong context sau khi cắt: 74–79% (cận dưới, vì đáp án yes/no không có trong context). Kết quả PR #2 giữ làm thí nghiệm phụ |
+| 2Wiki | `enrich_question_type.py --dataset 2wiki`; 4 type trong `prompts/2wiki.json` | **Đã xong bước 1–3** (12 phút local). Context trung vị ~3.400 ký tự; đáp án gold còn trong context sau khi cắt: 83–86% (cận dưới) |
 | NewsQA | `enrich_question_type_llm.py`; 8 type trong `prompts/newsqa.json` | **Đã xong bước 1–3** (Nam): 300 / 100 / 100, lấy theo số câu có đáp án (mục 2). Context trong bản HF này ngắn (khoảng 1.200 ký tự), nên 94–100% đáp án gold còn trong context sau khi cắt. Khoảng 5 câu hỏi liên tiếp dùng chung một bài báo. Chưa gắn question type |
-| TriviaQA | `enrich_question_type_llm.py`; 8 type trong `prompts/triviaqa.json` | Tải vài GB; context là cả trang Wikipedia; đáp án gold là `normalized_value` (chữ thường); dataloader in toàn bộ mẫu đầu tiên ra màn hình. Cũng đo tỷ lệ đáp án còn trong context sau khi cắt |
+| TriviaQA | `enrich_question_type_llm.py`; 8 type trong `prompts/triviaqa.json` | **Đã xong bước 1–3** (73 phút local), chưa gắn question type. Context là cả trang Wikipedia (trung vị ~26.000 ký tự). 61/16/26 câu train/val/test không có wiki context (agent trả lời bằng kiến thức có sẵn). Đáp án gold có trong context đầy đủ 64–76%, nhưng chỉ còn **43–57%** sau khi cắt 3500 ký tự: giới hạn của code gốc, giữ nguyên |
 
 ---
 
@@ -355,6 +355,7 @@ python scripts/ablation_fixed_prior.py --train_pt_path $D/train_pyg.pt --val_pt_
 | --- | --- | --- |
 | Số mẫu train | 500 | 300 |
 | Cách lấy mẫu NewsQA | Slice cố định, test = `validation[100:200]` | 300 / 100 / 100 câu có đáp án đầu tiên; test = dòng 149–283 |
+| Question type NewsQA, TriviaQA | Không nói rõ (Phụ lục B.3: quét từ khóa câu hỏi) | Chưa gắn (cần `OPENAI_API_KEY`); model dùng `type_proj` từ câu hỏi |
 | Cạnh agent→entity | Agent tự chọn entity bằng LLM | Heuristic (`--use_llm 0`) |
 | Cách gọi backbone | API Together | vLLM local trên Kaggle 2× T4, fp16 |
 | Qwen / Llama | Bản Turbo / Lite | Bản Instruct gốc |
@@ -393,5 +394,5 @@ PR #1, #2, #3 đã merge vào `main` (2026-12-09). Mọi người `git pull orig
 - [x] Merge PR #1, #2, #3 vào `main` (2026-12-09).
 - [x] Huy: đã sửa trong PR #1 trước khi merge — `max_tokens_oss` mặc định 4096 và in số output bị cắt, tự ép `max_workers=1` khi spaCy chạy GPU, temperature mặc định 0.2.
 - [ ] Long: PR #2 đã đưa `CLAUDE.md` và `.claude/skills/kaggle-run/` vào repo; xem lại nội dung cho phù hợp với cả nhóm.
-- [ ] Người phụ trách TriviaQA.
-- [ ] Long dựng notebook Kaggle chung.
+- [x] Người phụ trách TriviaQA: Denver.
+- [x] Notebook Kaggle chung: `notebooks/kaggle_pilot_vllm.ipynb` (chạy thử) và `notebooks/kaggle_step4_vllm.ipynb` (bước 4, chưa chạy thật).
