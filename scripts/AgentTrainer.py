@@ -13,8 +13,11 @@ import threading
 
 from torch_geometric.data import HeteroData
 
-# Presence check only (no runtime dependency on this symbol)
-from together import Together as _Check  # noqa: F401
+# Optional check for Together SDK (not required when running offline from cache)
+try:
+    from together import Together as _Check  # noqa: F401
+except ImportError:
+    _Check = None
 
 from agentrouter_train import OpenAILLM
 from agentrouter_train import RouterGNN
@@ -112,7 +115,7 @@ class Trainer:
             role_vocab=self.role_vocab,
             type_label_smoothing=args.type_label_smoothing,
             use_instance_norm=bool(args.use_instance_norm),
-            # 新增两行 ↓
+            # Dataset-specific question-type vocabulary
             dataset_name=args.dataset,
         ).to(self.device)
 
@@ -483,10 +486,10 @@ class Trainer:
     def evaluate(self, graphs: List[HeteroData], json_dir: str,
                  split_name: str = "val", allow_new_llm: bool = True):
         """
-        评估阶段：
-          1) 先获取所有 agent 的回答（用缓存；allow_new_llm=False 时不会新增调用）
-          2) 使用稳定的 top-k 选择（按 (-prob, index) 排序，确定性 tie-break）
-          3) 仅用 top-k 的答案 + 概率做聚合得到最终预测
+        Evaluation pass:
+          1) Fetch answers for all agents (uses cache first; no new LLM calls when allow_new_llm=False)
+          2) Select top-k agents deterministically (sorted by (-prob, index) for stable tie-breaking)
+          3) Aggregate only the top-k agents' answers weighted by their probabilities
         """
         self.model.eval()
         total_em, total_f1, n_eval = 0.0, 0.0, 0

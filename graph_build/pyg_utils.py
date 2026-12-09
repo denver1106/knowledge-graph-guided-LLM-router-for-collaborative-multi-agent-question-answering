@@ -7,12 +7,14 @@ from torch_geometric.data import HeteroData
 from .utils import normalize_space, hash_vec
 
 def embed_nodes(embedder, graph: Dict[str,Any], dim_hash: int = 64) -> Dict[str, torch.Tensor]:
-    texts = ["QUESTION::q"] + [a["id"] for a in graph["agents"]] + [e["id"] for e in graph["entities"]]
+    q_text = normalize_space(graph.get("question", "") or "QUESTION::q")
+    keys = ["QUESTION::q"] + [a["id"] for a in graph["agents"]] + [e["id"] for e in graph["entities"]]
+    texts = [q_text] + [a["id"] for a in graph["agents"]] + [e["id"] for e in graph["entities"]]
     if embedder is not None:
         vecs = embedder.encode(texts, normalize_embeddings=True)
     else:
         vecs = [hash_vec(t, dim_hash) for t in texts]
-    return { t: torch.tensor(v, dtype=torch.float) for t,v in zip(texts, vecs) }
+    return { k: torch.tensor(v, dtype=torch.float) for k,v in zip(keys, vecs) }
 
 def to_hetero(graph: Dict[str,Any], emb_map: Dict[str,torch.Tensor]) -> HeteroData:
     hetero = HeteroData()

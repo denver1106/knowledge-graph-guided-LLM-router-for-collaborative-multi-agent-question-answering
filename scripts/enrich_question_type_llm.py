@@ -109,11 +109,11 @@ def classify_question(client, question: str, answer: str, context: str) -> str:
 
 def _insert_after_question(od: OrderedDict, key: str, value):
     """
-    将新键尽量插入到 "question" 之后；若没有 "question"，则追加到末尾。
-    仅在原本没有该 key 时调用。
+    Insert a new key right after "question" if present; otherwise append to the end.
+    Only called when the key does not already exist.
     """
     if key in od:
-        return  # 已存在就不处理位置
+        return  # already exists; keep its position
     new_od = OrderedDict()
     inserted = False
     for k, v in od.items():
@@ -164,12 +164,12 @@ def main():
 
             predicted = classify_question(client, q, a, ctx_text)
 
-            # 写入/更新 "question type"
+            # Write or update "question type"
             if "question type" not in data or not str(data.get("question type", "")).strip():
-                # 原始没有 -> 新增该字段并写入 LLM 判断的类型
+                # Not present originally -> insert field with LLM-predicted type
                 _insert_after_question(data, "question type", predicted)
             else:
-                # 原始已有 -> 保留原值并追加 ::predicted
+                # Already present -> preserve original value and append ::predicted
                 old_qt = str(data.get("question type")).strip()
                 new_qt = f"{old_qt}::{predicted}"
                 data["question type"] = new_qt

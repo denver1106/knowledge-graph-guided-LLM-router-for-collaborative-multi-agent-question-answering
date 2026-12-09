@@ -58,6 +58,18 @@ def agent_init_links_threaded(
                 add_edge_fn(name, ag["id"], "managed_by", True)
         return ag["id"], picked
 
+    # Fast sequential path when LLM is disabled (pure Python heuristic; avoids thread pool overhead)
+    if not getattr(llm_connector, "use_llm", False) or max_agent_workers <= 1:
+        for ag in agents:
+            try:
+                agid, chosen = _choose(ag)
+            except Exception as e:
+                agid = ag["id"]
+                print(f"[Error] Agent {agid} choose() failed:", e)
+                chosen = []
+            agent_entity_links[agid] = chosen
+        return agent_entity_links
+
     # In-sample thread pool: run agents' choose concurrently (synchronous)
     with ThreadPoolExecutor(max_workers=max_agent_workers) as ex:
         futs = {ex.submit(_choose, ag): ag["id"] for ag in agents}

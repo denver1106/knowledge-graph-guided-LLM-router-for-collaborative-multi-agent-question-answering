@@ -15,7 +15,11 @@ def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("--task", type=str, choices=["newsqa", "hotpotqa", "2wiki", "triviaqa"], default="hotpotqa")
     ap.add_argument("--split", type=str, default="validation")
+    ap.add_argument("--start", type=int, default=None, help="Absolute start row index (0-based, inclusive)")
+    ap.add_argument("--end", type=int, default=None, help="Absolute end row index (0-based, exclusive)")
     ap.add_argument("--limit", type=int, default=-1)
+    ap.add_argument("--max_workers", type=int, default=1, help="Worker threads (forced to 1 when spaCy GPU is active)")
+    ap.add_argument("--device", type=str, choices=["auto", "cpu", "cuda", "mps"], default="auto")
 
     ap.add_argument("--out_json", type=str, default="data/graphs_json")
     ap.add_argument("--out_pyg", type=str, default="data/graphs_pyg.pt")
@@ -49,13 +53,33 @@ def main():
     print(f"Task: {args.task} | Split: {args.split}")
 
 
+    spacy_on_gpu = False
+    if (args.device == "cuda") or (args.device == "auto" and torch.cuda.is_available()):
+        if spacy.prefer_gpu():
+            spacy_on_gpu = True
+            print("[Info] spaCy GPU acceleration enabled.")
     nlp = spacy.load("en_core_web_trf")
+    try:
+        _ = nlp("Barack Obama visited Paris.")
+    except Exception as e:
+        print(f"[Warn] spaCy GPU smoke test failed ({e}); falling back to CPU.")
+        spacy_on_gpu = False
+        spacy.require_cpu()
+        nlp = spacy.load("en_core_web_trf")
     print("en_core_web_trf loaded")
     # Embedder
     embedder = None
     if args.embed:
-        dev = "mps"
-       
+        if args.device == "auto":
+            if torch.cuda.is_available():
+                dev = "cuda"
+            elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+                dev = "mps"
+            else:
+                dev = "cpu"
+        else:
+            dev = args.device
+
         embedder = HFBertEmbedder(
             model_name=args.embed_model,
             pooling=args.embed_pooling,
@@ -69,18 +93,29 @@ def main():
     agents = load_agents(getattr(args, "agents_cfg", None) or None)
 
     # Data loading (normalized to list[dict]: id/question/context/answer)
-    ds_list = load_data_samples(task=args.task, split=args.split,start=100,end=200,
-                                max_samples=(args.limit if args.limit and args.limit > 0 else 10**9))
+    ds_list = load_data_samples(
+        task=args.task,
+        split=args.split,
+        start=args.start,
+        end=args.end,
+        max_samples=(args.limit if args.limit and args.limit > 0 else 10**9),
+    )
 
-
-    # Pass limit to asynchronous processing
+    # Pass limit to processing
     if args.limit is None or args.limit <= 0:
         args.limit = len(ds_list)
 
-    # Asynchronous concurrent processing
-    # asyncio.run(process_dataset(ds_list, args, nlp, embedder, agents))
-    process_dataset_parallel(ds_list, args, nlp, embedder, agents, max_workers=4)
-    # process_dataset(ds_list, args, nlp, embedder, agents)
+    # Force single-threaded execution when spaCy runs on GPU (Thinc CupyOps uses a thread-local ContextVar)
+    effective_workers = int(args.max_workers)
+    if spacy_on_gpu and effective_workers > 1:
+        print(
+            f"[Warn] spaCy GPU is active; forcing max_workers=1 (was {effective_workers}) "
+            f"to avoid thread-local Thinc/CuPy ContextVar errors."
+        )
+        effective_workers = 1
+
+    # Process samples (main thread when max_workers <= 1, thread pool otherwise)
+    process_dataset_parallel(ds_list, args, nlp, embedder, agents, max_workers=effective_workers)
 
 
 if __name__ == "__main__":

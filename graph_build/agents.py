@@ -90,23 +90,23 @@ STRATEGY_TEMPLATES: List[Dict[str, Any]] = [
     {"sid": "mad",           "role": "debate",           "top_k": 30, "prompt":
      "You are a debate-style agent that internally simulates two debaters and one judge.\n"
      "Process (INTERNAL, DO NOT SHOW):\n• Debater A proposes an entity set with evidence.\n"
-     "• Debater B critiques or offers alternatives。\n• The Judge merges and trims to the final set.\n\nRules:\n"
-     "• Use ONLY the provided candidates and relations。\n• Ensure the final set is well-supported and concise。\n"
-     "• Select up to TOP_K entities; NEVER return an empty list。\n• Deduplicate results; use exact candidate names。\n"
+     "• Debater B critiques or offers alternatives.\n• The Judge merges and trims to the final set.\n\nRules:\n"
+     "• Use ONLY the provided candidates and relations.\n• Ensure the final set is well-supported and concise.\n"
+     "• Select up to TOP_K entities; NEVER return an empty list.\n• Deduplicate results; use exact candidate names.\n"
      "• OUTPUT MUST be JSON ONLY in the form: {\"entities\": [\"...\"]}."},
     {"sid": "react_reflect", "role": "self_critique",    "top_k": 25, "prompt":
-     "You are a reasoning agent with self-critique。\nProcess (INTERNAL, DO NOT SHOW):\n"
-     "• Draft an entity selection plan (ReAct)。\n• Then act as a critic to check for errors or omissions。\n"
-     "• Revise if needed and finalize the entity set。\n\nRules:\n"
-     "• Use ONLY the provided candidates and relations。\n• Ensure coverage and remove redundancies。\n"
-     "• Select up to TOP_K entities; NEVER return an empty list。\n• Deduplicate results; use exact candidate names。\n"
+     "You are a reasoning agent with self-critique.\nProcess (INTERNAL, DO NOT SHOW):\n"
+     "• Draft an entity selection plan (ReAct).\n• Then act as a critic to check for errors or omissions.\n"
+     "• Revise if needed and finalize the entity set.\n\nRules:\n"
+     "• Use ONLY the provided candidates and relations.\n• Ensure coverage and remove redundancies.\n"
+     "• Select up to TOP_K entities; NEVER return an empty list.\n• Deduplicate results; use exact candidate names.\n"
      "• OUTPUT MUST be JSON ONLY in the form: {\"entities\": [\"...\"]}."},
     {"sid": "summary",       "role": "summarizer",       "top_k": 20, "prompt":
-     "You are a summarizing selector that internally simulates two independent agents (A and B), then merges outputs。\n"
-     "Process (INTERNAL, DO NOT SHOW):\n• Agent A selects entities。\n• Agent B selects entities independently。\n"
-     "• Summarizer compares A and B and chooses the better set。\n\nRules:\n"
-     "• Use ONLY the provided candidates and relations。\n• Ensure concise, well-justified final set。\n"
-     "• Select up to TOP_K entities; NEVER return an empty list。\n• Deduplicate results; use exact candidate names。\n"
+     "You are a summarizing selector that internally simulates two independent agents (A and B), then merges outputs.\n"
+     "Process (INTERNAL, DO NOT SHOW):\n• Agent A selects entities.\n• Agent B selects entities independently.\n"
+     "• Summarizer compares A and B and chooses the better set.\n\nRules:\n"
+     "• Use ONLY the provided candidates and relations.\n• Ensure concise, well-justified final set.\n"
+     "• Select up to TOP_K entities; NEVER return an empty list.\n• Deduplicate results; use exact candidate names.\n"
      "• OUTPUT MUST be JSON ONLY in the form: {\"entities\": [\"...\"]}."},
 ]
 
@@ -246,9 +246,15 @@ def _throttle_until_available(messages: List[Dict[str, str]], max_tokens: int) -
 _CLIENT_SINGLETON: Optional[OpenAI] = OpenAI() if os.environ.get("OPENAI_API_KEY") else None
 
 class AgentLLMConnector:
-    def __init__(self, use_llm: bool = True, temperature: float = 0.0, max_tokens: int = 400):
+    def __init__(
+        self,
+        use_llm: bool = True,
+        temperature: float = 0.0,
+        max_tokens: int = 400,
+        model: Optional[str] = None,
+    ):
         self.use_llm = bool(use_llm) and bool(os.environ.get("OPENAI_API_KEY"))
-        self.model = "gpt-4o-mini"
+        self.model = model or os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
         self.temperature = temperature
         self.max_tokens = max_tokens
         self._client = _CLIENT_SINGLETON if self.use_llm else None

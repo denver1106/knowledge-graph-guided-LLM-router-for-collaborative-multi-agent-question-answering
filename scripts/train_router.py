@@ -18,8 +18,11 @@ import threading
 
 from torch_geometric.data import HeteroData
 
-# Presence check only (no runtime dependency on this symbol)
-from together import Together as _Check  # noqa: F401
+# Optional check for Together SDK (not required when running offline from cache)
+try:
+    from together import Together as _Check  # noqa: F401
+except ImportError:
+    _Check = None
 
 from agentrouter_train import OpenAILLM
 from agentrouter_train import RouterGNN
@@ -194,7 +197,10 @@ def parse_args():
 def _load_ckpt_into_trainer(trainer: Trainer, ckpt_path: str):
     if not (ckpt_path and os.path.exists(ckpt_path)):
         raise FileNotFoundError(f"Checkpoint not found: {ckpt_path}")
-    ckpt = torch.load(ckpt_path, map_location="cpu")
+    try:
+        ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    except TypeError:
+        ckpt = torch.load(ckpt_path, map_location="cpu")
     print(f"[eval_only] loading checkpoint from: {ckpt_path}")
 
     if "metadata" in ckpt:
@@ -209,6 +215,7 @@ def _load_ckpt_into_trainer(trainer: Trainer, ckpt_path: str):
             role_vocab=trainer.role_vocab,
             type_label_smoothing=trainer.args.type_label_smoothing,
             use_instance_norm=bool(trainer.args.use_instance_norm),
+            dataset_name=trainer.args.dataset,
         ).to(trainer.device)
         print("[eval_only] model rebuilt with ckpt metadata")
         if hasattr(trainer.model, "_type_vocab_list"):
@@ -284,7 +291,7 @@ def main():
             ordered = sorted(freq.items(), key=lambda x: (-x[1], x[0]))
             return [a for a, _ in ordered[:k]]
 
-        # 计算每个 agent 在测试集上的整体表现（EM/F1），以百分比两位小数输出
+        # Compute overall per-agent test metrics (EM/F1) as percentages with 2 decimal places
         def _compute_test_agent_metrics() -> List[Dict[str, Any]]:
             sums_em = Counter()
             sums_f1 = Counter()
@@ -308,7 +315,7 @@ def main():
                     continue
 
                 all_answers = trainer._answers_for_agents_parallel(
-                    gjson, agent_names, q_text, q_md5, allow_new_llm=True
+                    gjson, agent_names, q_text, q_md5, allow_new_llm=bool(args.eval_allow_llm)
                 )
 
                 for ag in agent_names:
@@ -318,7 +325,7 @@ def main():
                 n_eval += 1
 
             def pct(x: float) -> float:
-                # 转为百分比并保留两位小数，例如 0.67005 -> 67.01
+                # Convert to percentage rounded to 2 decimal places, e.g., 0.67005 -> 67.01
                 return round(x * 100.0 + 1e-12, 2)
 
             metrics: List[Dict[str, Any]] = []
@@ -329,7 +336,7 @@ def main():
                 metrics.append({"agent_id": ag, "EM": em, "F1": f1})
             return metrics
 
-        # 在 eval-only 下，如果没有答案 cache 则主动调用 LLM 获取答案（与 train/eval 一致）
+        # In eval-only mode, use cache first and only call LLM if eval_allow_llm=1 and use_llm=1
         with open(topk_results_path, "a", encoding="utf-8") as f:
             for k in range(1, 25):
                 args.topk_eval = k
@@ -337,7 +344,7 @@ def main():
                 if args.eval_split in ("val", "both"):
                     val_em, val_f1 = trainer.evaluate(
                         val_graphs, args.val_json_dir, split_name="val",
-                        allow_new_llm=True
+                        allow_new_llm=bool(args.eval_allow_llm)
                     )
                     val_agents = _collect_selected_agents("val", k)
                     rec = {"split": "val", "topk": k, "EM": val_em, "F1": val_f1, "agents": val_agents}
@@ -347,20 +354,20 @@ def main():
                 if args.eval_split in ("test", "both"):
                     test_em, test_f1 = trainer.evaluate(
                         test_graphs, args.test_json_dir, split_name="test",
-                        allow_new_llm=True
+                        allow_new_llm=bool(args.eval_allow_llm)
                     )
                     test_agents = _collect_selected_agents("test", k)
                     rec = {"split": "test", "topk": k, "EM": test_em, "F1": test_f1, "agents": test_agents}
                     f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                     print(f"[eval_only][test] topk={k} EM={test_em:.4f} F1={test_f1:.4f} agents={test_agents}")
 
-            # 追加写入：24 个 agent 在测试集上的整体表现（百分比两位小数）
+            # Append overall test-set metrics for all 24 agents (percentages to 2 decimal places)
             if args.eval_split in ("test", "both"):
                 per_agent_metrics = _compute_test_agent_metrics()
                 rec_agents = {
                     "split": "test",
                     "topk": "per_agent",
-                    "per_agent_metrics": per_agent_metrics  # EM/F1 已是百分比两位小数
+                    "per_agent_metrics": per_agent_metrics  # EM/F1 formatted as percentages (2 decimals)
                 }
                 f.write(json.dumps(rec_agents, ensure_ascii=False) + "\n")
                 print(f"[eval_only][test] per-agent metrics written ({len(per_agent_metrics)} agents).")
@@ -375,10 +382,13 @@ def main():
     start_ep = 1
     best_val_f1 = -1.0
     best_val_epoch = 0
-    best_val_em = -1.0  # 仅用于展示
+    best_val_em = -1.0  # for display only
 
     if getattr(args, "resume", "") and os.path.exists(args.resume):
-        ckpt = torch.load(args.resume, map_location="cpu")
+        try:
+            ckpt = torch.load(args.resume, map_location="cpu", weights_only=False)
+        except TypeError:
+            ckpt = torch.load(args.resume, map_location="cpu")
         print(f"[resume] loading checkpoint from: {args.resume}")
 
         if "metadata" in ckpt:
@@ -393,6 +403,7 @@ def main():
                 role_vocab=trainer.role_vocab,
                 type_label_smoothing=args.type_label_smoothing,
                 use_instance_norm=bool(args.use_instance_norm),
+                dataset_name=args.dataset,
             ).to(trainer.device)
             print("[resume] model rebuilt with ckpt metadata")
             if hasattr(trainer.model, "_type_vocab_list"):
@@ -435,7 +446,7 @@ def main():
         )
         print(f"[Epoch {ep}] Test:  EM={test_em:.3f} F1={test_f1:.3f}")
 
-        # 仅按 validation F1 保存；严格提升才覆盖；相等时保留更早期 ckpt
+        # Save checkpoint solely based on validation F1; overwrite only on strict improvement; keep earlier ckpt on ties
         if val_f1 > best_val_f1 + 1e-12:
             torch.save({
                 "model": trainer.model.state_dict(),
@@ -458,7 +469,7 @@ def main():
             best_val_epoch = ep
             print(f"[OK] new best on val -> F1={best_val_f1:.3f} (epoch {best_val_epoch}); saved {ckpt_path}")
         elif abs(val_f1 - best_val_f1) <= 1e-12:
-            # 并列时不覆盖，保留更早期 ckpt
+            # Keep the earlier checkpoint on a tie
             print(f"[TIE] val F1 ties best ({best_val_f1:.3f}); keep earlier ckpt from epoch {best_val_epoch}.")
         else:
             print(f"[SKIP] no val improvement over best F1={best_val_f1:.3f} (epoch {best_val_epoch}).")
