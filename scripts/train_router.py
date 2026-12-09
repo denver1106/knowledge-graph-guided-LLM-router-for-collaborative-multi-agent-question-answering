@@ -112,6 +112,8 @@ def parse_args():
     parser.add_argument("--hid_dim", type=int, default=128)
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--shuffle", action="store_true")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="Seed for random/numpy/torch (model init, dropout, shuffle); None = unseeded")
     parser.add_argument("--device", type=str, choices=["auto", "cpu", "cuda", "mps"], default="cpu")
 
     # LLM
@@ -231,6 +233,14 @@ def _load_ckpt_into_trainer(trainer: Trainer, ckpt_path: str):
 def main():
     args = parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
+
+    # Seed before the Trainer builds the model so weight init is reproducible too
+    if args.seed is not None:
+        import numpy as np
+        random.seed(args.seed)
+        np.random.seed(args.seed)
+        torch.manual_seed(args.seed)
+        print(f"[seed] {args.seed}")
 
     # Build Trainer (loads train graphs)
     trainer = Trainer(args)

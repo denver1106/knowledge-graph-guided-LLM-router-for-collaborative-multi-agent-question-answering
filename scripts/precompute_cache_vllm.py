@@ -211,6 +211,7 @@ def resolve_vllm_kwargs(
     gpu_memory_utilization: float,
     max_model_len: int,
     tensor_parallel_size: int,
+    dtype: str = "auto",
 ) -> Dict[str, Any]:
     kwargs: Dict[str, Any] = {
         "model": hf_model,
@@ -232,7 +233,8 @@ def resolve_vllm_kwargs(
                 # Let vLLM auto-detect compressed-tensors from config.json
                 kwargs["dtype"] = "float16"
             elif "awq" in model_lc:
-                kwargs["quantization"] = "awq_marlin"
+                # Marlin kernels need sm80+; plain AWQ kernels also run on Turing (T4, sm75)
+                kwargs["quantization"] = "awq_marlin" if major >= 8 else "awq"
                 kwargs["dtype"] = "float16"
             elif major >= 9:
                 # H100 (Hopper, sm90): native FP8 (~48 GB VRAM)
@@ -248,6 +250,12 @@ def resolve_vllm_kwargs(
         pass
     else:
         kwargs["dtype"] = "bfloat16"
+
+    if dtype != "auto":
+        kwargs["dtype"] = dtype
+    elif 0 < major < 8 and kwargs.get("dtype", "bfloat16") == "bfloat16":
+        # Pre-Ampere GPUs (T4 sm75, V100 sm70) have no bf16 support: run in fp16
+        kwargs["dtype"] = "float16"
 
     return kwargs
 
@@ -338,6 +346,13 @@ def parse_args():
     ap.add_argument("--max_model_len", type=int, default=8192)
     ap.add_argument("--gpu_memory_utilization", type=float, default=0.90)
     ap.add_argument("--tensor_parallel_size", type=int, default=1)
+    ap.add_argument(
+        "--dtype",
+        type=str,
+        default="auto",
+        choices=["auto", "float16", "bfloat16"],
+        help="Override model dtype ('auto' uses bf16, or fp16 on GPUs without bf16 such as T4)",
+    )
     ap.add_argument("--batch_size", type=int, default=64, help="Number of prompts flushed to cache per chunk")
     return ap.parse_args()
 
@@ -419,6 +434,7 @@ def main():
             gpu_memory_utilization=args.gpu_memory_utilization,
             max_model_len=args.max_model_len,
             tensor_parallel_size=args.tensor_parallel_size,
+            dtype=args.dtype,
         )
         print(f"[vLLM] Init kwargs: {llm_kwargs}")
         llm = LLM(**llm_kwargs)

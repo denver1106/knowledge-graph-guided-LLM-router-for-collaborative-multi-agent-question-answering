@@ -177,7 +177,9 @@ class Trainer:
         for g in graphs:
             node_types.update(g.node_types)
             edge_types.update(g.edge_types)
-        return list(node_types), list(edge_types)
+        # Sorted: set order changes between runs (string hash randomization), and HGTConv
+        # creates its parameters in metadata order, so unsorted lists break --seed
+        return sorted(node_types), sorted(edge_types)
 
     @staticmethod
     def _qid_md5(question_text: str) -> str:
