@@ -144,7 +144,7 @@ Gửi kết quả vào nhóm. Từ đó chốt model thay thế (nếu cần) v�
 
 ## 6. Pipeline từng bước
 
-Chạy trên nhánh `main` sau khi đã merge PR #1. Các lệnh dùng biến `DS` (`hotpotqa`, `2wiki`, `newsqa` hoặc `triviaqa`).
+Chạy trên nhánh `main` (đã có PR #1 và #3). Các lệnh dùng biến `DS` (`hotpotqa`, `2wiki`, `newsqa` hoặc `triviaqa`).
 
 ```bash
 DS=newsqa
@@ -207,8 +207,10 @@ python -u scripts/train_router.py --dataset $DS --out_dir $RUN --resume "" \
   --val_pt_path $D/val_pyg.pt --val_json_dir $D/val_json \
   --test_pt_path $D/test_pyg.pt --test_json_dir $D/test_json \
   --epochs 20 --hid_dim 256 --layers 2 --lr 1e-4 --shuffle --device cuda \
-  --use_llm 0 --eval_allow_llm 0 --topk_eval 24
+  --use_llm 0 --eval_allow_llm 0 --topk_eval 24 --seed 0
 ```
+
+Chạy 3 lần với `--seed 0`, `1`, `2`, mỗi lần một `--out_dir` riêng (ví dụ `${RUN}_s0`), và chép file cache vào từng thư mục. Cùng seed thì kết quả giống hệt nhau.
 
 **Bước 6. Quét K từ 1 đến 24** với checkpoint tốt nhất. `--out_dir` phải giữ nguyên là `$RUN` để dùng lại cache; nếu để thư mục khác, mọi agent sẽ bị gán "unanswerable":
 
@@ -264,7 +266,14 @@ Mọi con số đưa vào bảng chung là EM/F1 trên test (100 câu), tính b�
     - Best LLM: backbone có F1 trung bình cao nhất trên val.
     - Best agent: agent có F1 cao nhất trên val, báo cáo điểm của nó trên test.
     - Oracle: agent tốt nhất cho từng câu (cận trên).
-4. **3 lần chạy** dùng chung một cache, chỉ khác seed của router. Router train vài phút trên CPU nên gần như không tốn tài nguyên.
+    Lệnh:
+
+    ```bash
+    python scripts/compute_baselines.py --val_pt_path $D/val_pyg.pt --test_pt_path $D/test_pyg.pt \
+      --cache_path $RUN/agent_answers_cache.jsonl --out_json $RUN/baselines.json
+    ```
+
+4. **3 lần chạy** dùng chung một cache, chỉ khác `--seed` của router. Router train vài phút trên CPU nên gần như không tốn tài nguyên.
 5. LLM-Blender, HybridLLM, GraphRouter: chưa làm trong đợt này.
 
 **Bảng kết quả chung (F1 / EM trên test)**
@@ -280,8 +289,8 @@ Mọi con số đưa vào bảng chung là EM/F1 trên test (100 câu), tính b�
 | Oracle |  |  |  |  |
 
 **Việc cần làm trước bước 5**
-- [ ] Thêm `--seed` vào `scripts/train_router.py` (seed cho `random` và `torch`).
-- [ ] Viết script tính 5 baseline trên từ cache, dùng chung cho cả 4 dataset.
+- [x] Thêm `--seed` vào `scripts/train_router.py` (PR #3).
+- [x] Viết script tính 5 baseline: `scripts/compute_baselines.py` (PR #3).
 
 ---
 
@@ -325,7 +334,7 @@ Cả 4 ablation dùng lại cache của bước 4 nên không tốn thêm GPU. C
 
 ## 12. Git, PR và checklist nộp kết quả
 
-Merge PR #1 vào `main` trước tiên; sau đó mọi người làm trên nhánh riêng tách từ `main`.
+PR #1, #2, #3 đã merge vào `main` (2026-12-09). Mọi người `git pull origin main` rồi làm trên nhánh riêng tách từ `main`.
 
 - Nhánh: `feat/<ds>-<việc>` cho thay đổi riêng một dataset, `fix/<việc>` cho sửa code dùng chung.
 - Sửa code dùng chung (`graph_build/`, `agentrouter_train/`, `scripts/`) phải là PR riêng và có ít nhất một người khác review.
@@ -349,7 +358,9 @@ Merge PR #1 vào `main` trước tiên; sau đó mọi người làm trên nhán
 
 - [ ] Số tài khoản Kaggle đã xác minh số điện thoại (quyết định cách chia backbone ở mục 1).
 - [ ] Kết quả chạy thử (mục 5): chốt model thay thế cho Mixtral và gpt-oss nếu cần.
-- [ ] Sửa `precompute_cache_vllm.py`: dùng fp16 khi GPU có compute capability dưới 8.0 (T4).
-- [ ] Huy sửa 2 điểm trong PR #1 (`max_tokens_oss`, `max_workers`), sau đó merge.
+- [x] Sửa `precompute_cache_vllm.py`: dùng fp16 trên T4 (PR #3; chọn tự động, ép tay bằng `--dtype`).
+- [x] Merge PR #1, #2, #3 vào `main` (2026-12-09).
+- [ ] Huy: 2 điểm còn lại của PR #1, làm trong PR mới: đếm output bị cắt (`finish_reason == "length"`) và tự ép `--max_workers 1` khi spaCy chạy trên GPU. Tạm thời luôn truyền `--max_tokens_oss 4096` và `--max_workers 1`.
+- [ ] Long: PR #2 đã đưa `CLAUDE.md` và `.claude/skills/kaggle-run/` vào repo; xem lại nội dung cho phù hợp với cả nhóm.
 - [ ] Người phụ trách TriviaQA.
 - [ ] Long dựng notebook Kaggle chung.
