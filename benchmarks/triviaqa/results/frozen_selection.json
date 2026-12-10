@@ -1,0 +1,53 @@
+{
+  "selection_rule": "Highest validation F1; earliest epoch and smallest K for ties.",
+  "actual_test_graphs_used_during_selection": false,
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "selections": {
+    "42": {
+      "seed": 42,
+      "checkpoint": "/kaggle/working/AgentRouter/runs/triviaqa_router/20261210T133721298216Z/seed_42/router.ckpt.pt",
+      "checkpoint_sha256": "3ebf9b757bb4b1610408f6e72ce902c68c5d8b281b2ef06a5797ed64d7da1b60",
+      "best_logged_epoch": 20,
+      "best_logged_validation_f1": 0.6880476186849023,
+      "selected_k": 3,
+      "selected_k_validation_f1": 0.6909047615371473,
+      "selected_k_validation_em": 0.6,
+      "validation_top24": {
+        "EM": 0.6,
+        "F1": 0.6880476186849023
+      }
+    },
+    "43": {
+      "seed": 43,
+      "checkpoint": "/kaggle/working/AgentRouter/runs/triviaqa_router/20261210T133721298216Z/seed_43/router.ckpt.pt",
+      "checkpoint_sha256": "b860f21cc18ad042b033dc01a37146bb49e14d5f41f1a32d606ffb420df71608",
+      "best_logged_epoch": 7,
+      "best_logged_validation_f1": 0.6547142853646244,
+      "selected_k": 14,
+      "selected_k_validation_f1": 0.6547142853646244,
+      "selected_k_validation_em": 0.55,
+      "validation_top24": {
+        "EM": 0.55,
+        "F1": 0.6547142853646244
+      }
+    },
+    "44": {
+      "seed": 44,
+      "checkpoint": "/kaggle/working/AgentRouter/runs/triviaqa_router/20261210T133721298216Z/seed_44/router.ckpt.pt",
+      "checkpoint_sha256": "ff0771d3edb4596c1212e31813b44e4814da33305c0f7c078688ed6880226a5c",
+      "best_logged_epoch": 16,
+      "best_logged_validation_f1": 0.7047142853421247,
+      "selected_k": 18,
+      "selected_k_validation_f1": 0.7047142853421247,
+      "selected_k_validation_em": 0.61,
+      "validation_top24": {
+        "EM": 0.61,
+        "F1": 0.7047142853421247
+      }
+    }
+  }
+}

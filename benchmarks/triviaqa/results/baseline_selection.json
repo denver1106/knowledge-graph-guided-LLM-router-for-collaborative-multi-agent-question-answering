@@ -1,0 +1,8 @@
+{
+  "best_agent": "BACKBONE::llama3_8b_lite::AGENT::cot",
+  "best_agent_val_f1": 0.7202380948581256,
+  "best_llm_group": "BACKBONE::llama3_8b_lite",
+  "best_llm_group_val_f1": 0.6971825393117292,
+  "best_llm_raw": "BACKBONE::llama3_8b_lite::AGENT::raw",
+  "best_llm_raw_val_f1": 0.7072380948601256
+}

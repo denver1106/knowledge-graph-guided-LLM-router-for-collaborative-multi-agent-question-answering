@@ -1,0 +1,73 @@
+{
+  "dataset": "triviaqa",
+  "repository_commit": "13fc07f5b260d25a2b6b6d232f5b693c3c1dfb61",
+  "dataset_revision": "0f7faf33a3908546c6fd5b73a660e0f8ff173c2f",
+  "created_at_utc": "2026-12-10T12:47:38.008386+00:00",
+  "num_questions": 500,
+  "num_backbones": 4,
+  "num_agents": 24,
+  "expected_pairs": 12000,
+  "verified_pairs": 12000,
+  "remaining_pairs": 0,
+  "all_smoke_tests_passed": true,
+  "smoke_results": {
+    "BACKBONE::gpt_oss_20b": true,
+    "BACKBONE::llama3_8b_lite": true,
+    "BACKBONE::mixtral_8x7b": true,
+    "BACKBONE::qwen2p5_7b_turbo": true
+  },
+  "completed_backbones": [
+    "BACKBONE::gpt_oss_20b",
+    "BACKBONE::llama3_8b_lite",
+    "BACKBONE::mixtral_8x7b",
+    "BACKBONE::qwen2p5_7b_turbo"
+  ],
+  "missing_backbones": [],
+  "backbone_reports": {
+    "BACKBONE::gpt_oss_20b": {
+      "model": "tiiuae/Falcon3-7B-Instruct",
+      "model_revision": "1e57a0ecd176c7c139f289c60a74e57f887c3dfb",
+      "engine": "vLLM 0.11.2",
+      "cache_path": "/kaggle/working/AgentRouter/cache/gpt_oss_20b.jsonl",
+      "cache_sha256": "549c11376a1149381228c7de16fdf1284f97d4c4f004c9e9a300438672ad8f64",
+      "manifest_sha256": "954354e712a279fd554c311a8104d1c2ec44c0f5fb432abcc56b37f6f19b2580",
+      "verified_pairs": 3000,
+      "missing_answers": 0,
+      "no_answer_rate": 0.0
+    },
+    "BACKBONE::llama3_8b_lite": {
+      "model": "NousResearch/Meta-Llama-3-8B-Instruct",
+      "model_revision": "53346005fb0ef11d3b6a83b12c895cca40156b6c",
+      "engine": "vLLM 0.11.2",
+      "cache_path": "/kaggle/working/AgentRouter/cache/llama3_8b_lite.jsonl",
+      "cache_sha256": "53be28ae2d8ebf9601e0aed02a7bd0bd8b1287ac95f0181cace9e5d1e09b4fef",
+      "manifest_sha256": "ee6ab01b713711093e7f7c751fd7959805c4c4c34cac80466e7d4529d748163b",
+      "verified_pairs": 3000,
+      "missing_answers": 0,
+      "no_answer_rate": 0.0
+    },
+    "BACKBONE::mixtral_8x7b": {
+      "model": "mistralai/Mistral-7B-Instruct-v0.3",
+      "model_revision": "c170c708c41dac9275d15a8fff4eca08d52bab71",
+      "engine": "vLLM 0.11.2",
+      "cache_path": "/kaggle/working/AgentRouter/cache/mixtral_8x7b.jsonl",
+      "cache_sha256": "5c24372f76b56fcea3a58428cfb170097beb7c1cfa6e66c5d0cddd0b0377dc99",
+      "manifest_sha256": "9ea39099ac156e832bd648c7c92aa975ab5306639176aab0607c4666569b15be",
+      "verified_pairs": 3000,
+      "missing_answers": 0,
+      "no_answer_rate": 0.0
+    },
+    "BACKBONE::qwen2p5_7b_turbo": {
+      "model": "Qwen/Qwen2.5-7B-Instruct",
+      "model_revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+      "engine": "vLLM 0.11.2",
+      "cache_path": "/kaggle/working/AgentRouter/cache/qwen2p5_7b_turbo.jsonl",
+      "cache_sha256": "9c97be8495eb8de78d9f3f559a42696f6be225f2ecaeaf0f8858f634605da25e",
+      "manifest_sha256": "20f3cf37382c4a0f4d88a386ea053e3d91d5827e60052776928f5e9cb12cacfb",
+      "verified_pairs": 3000,
+      "missing_answers": 72,
+      "no_answer_rate": 0.024
+    }
+  },
+  "ready_for_training": true
+}

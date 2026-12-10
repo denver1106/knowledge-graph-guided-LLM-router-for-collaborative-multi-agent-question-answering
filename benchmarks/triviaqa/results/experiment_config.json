@@ -1,0 +1,82 @@
+{
+  "dataset": "triviaqa",
+  "repository_commit": "13fc07f5b260d25a2b6b6d232f5b693c3c1dfb61",
+  "dataset_revision": "0f7faf33a3908546c6fd5b73a660e0f8ff173c2f",
+  "train_size": 300,
+  "val_size": 100,
+  "test_size": 100,
+  "total_samples": 500,
+  "num_agents": 24,
+  "model_map": {
+    "BACKBONE::qwen2p5_7b_turbo": "Qwen/Qwen2.5-7B-Instruct",
+    "BACKBONE::llama3_8b_lite": "NousResearch/Meta-Llama-3-8B-Instruct",
+    "BACKBONE::gpt_oss_20b": "tiiuae/Falcon3-7B-Instruct",
+    "BACKBONE::mixtral_8x7b": "mistralai/Mistral-7B-Instruct-v0.3"
+  },
+  "split_config": {
+    "train": {
+      "source_split": "train",
+      "start": 0,
+      "end": 300,
+      "id_offset": 1,
+      "expected_count": 300
+    },
+    "val": {
+      "source_split": "validation",
+      "start": 0,
+      "end": 100,
+      "id_offset": 501,
+      "expected_count": 100
+    },
+    "test": {
+      "source_split": "validation",
+      "start": 100,
+      "end": 200,
+      "id_offset": 501,
+      "expected_count": 100
+    }
+  },
+  "graph": {
+    "ner_model": "en_core_web_trf",
+    "use_llm": 0,
+    "max_workers": 1,
+    "embedding_model": "bert-base-uncased",
+    "pooling": "mean",
+    "max_length": 256,
+    "verify_n": 3,
+    "use_question_type_llm": false
+  },
+  "inference": {
+    "temperature": 0.2,
+    "top_p": 0.95,
+    "max_tokens": 128,
+    "max_tokens_oss": 4096,
+    "max_answer_words": 20,
+    "context_max_chars": 3500,
+    "max_model_len": 8192,
+    "mixtral_max_model_len": 8192,
+    "tensor_parallel_size": 2,
+    "max_no_answer_rate": 0.25
+  },
+  "router": {
+    "hid_dim": 256,
+    "layers": 2,
+    "lr": 0.0001,
+    "optimizer": "AdamW",
+    "weight_decay": 0.0001,
+    "gradient_clip": 1.0,
+    "target_tau": 0.25,
+    "label_smooth": 0.001,
+    "epochs": 20,
+    "shuffle": true,
+    "use_instance_norm": 1,
+    "topk_eval": 24,
+    "use_llm": 0,
+    "eval_allow_llm": 0,
+    "seeds": [
+      42,
+      43,
+      44
+    ]
+  }
+}

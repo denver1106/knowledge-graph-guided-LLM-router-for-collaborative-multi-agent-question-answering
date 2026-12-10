@@ -1,0 +1,45 @@
+{
+  "requested_configuration": {
+    "hid_dim": 256,
+    "layers": 2,
+    "lr": 0.0001,
+    "optimizer": "AdamW",
+    "weight_decay": 0.0001,
+    "gradient_clip": 1.0,
+    "target_tau": 0.25,
+    "label_smooth": 0.001,
+    "epochs": 20,
+    "shuffle": true,
+    "use_instance_norm": 1,
+    "topk_eval": 24,
+    "use_llm": 0,
+    "eval_allow_llm": 0,
+    "seeds": [
+      42,
+      43,
+      44
+    ]
+  },
+  "explicit_optional_parameters": {
+    "target_tau": {
+      "flag": "--target_tau",
+      "value": 0.25
+    },
+    "label_smooth": {
+      "flag": "--label_smooth",
+      "value": 0.001
+    },
+    "use_instance_norm": {
+      "flag": "--use_instance_norm",
+      "value": 1
+    }
+  },
+  "unverified_parameters": [
+    "weight_decay",
+    "gradient_clip"
+  ],
+  "optimizer_source_audit_required": true,
+  "loss_source_audit_required": true,
+  "checkpoint_selection_source_audit_required": true,
+  "trainer_sha256": "a81c9df2d41566053910cc661f481d6952c6e34165708201f868aec6f5088075"
+}
